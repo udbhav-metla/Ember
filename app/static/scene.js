@@ -158,8 +158,9 @@ export function createScene(canvas) {
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
     // sit behind the reading pane on wide screens, centred on narrow ones
-    world.position.x = w > 1180 ? -0.15 : w > 760 ? 1.3 : 0;
-    world.position.y = w > 760 ? 0.9 : 0;
+    // the lamp hangs upper-right of the reply pane, leaving the lower-left calm for text
+    world.position.x = w > 760 ? 2.7 : 0;
+    world.position.y = w > 760 ? 1.7 : 1.2;
     camera.position.z = w < 760 ? 14 : 11;
   }
   addEventListener("resize", resize);

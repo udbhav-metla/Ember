@@ -3,8 +3,9 @@ import asyncio
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import BackgroundTasks, FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
+from fastapi.middleware.trustedhost import TrustedHostMiddleware
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -32,6 +33,18 @@ async def lifespan(_app):
 
 app = FastAPI(title="Ember", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
+# Only answer to our own host names (blocks DNS rebinding); add a deployed domain via EMBER_HOSTS.
+app.add_middleware(TrustedHostMiddleware,
+                   allowed_hosts=["localhost", "127.0.0.1", *filter(None, config.env("EMBER_HOSTS").split(","))])
+
+
+@app.middleware("http")
+async def same_origin_writes(request: Request, call_next):
+    """Blocks other websites from triggering POSTs here from a visitor's browser (CSRF)."""
+    origin = request.headers.get("origin")
+    if request.method == "POST" and origin and origin.split("://", 1)[-1] != request.headers.get("host"):
+        return JSONResponse({"detail": "Cross-site request refused."}, status_code=403)
+    return await call_next(request)
 
 
 class DraftIn(BaseModel):

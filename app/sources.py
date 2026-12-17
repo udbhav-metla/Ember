@@ -55,14 +55,14 @@ async def youtube_questions(c: httpx.AsyncClient, videos: int = 6, per_video: in
     since = (datetime.now(timezone.utc) - timedelta(days=120)).strftime("%Y-%m-%dT%H:%M:%SZ")
     r = await c.get("https://www.googleapis.com/youtube/v3/search", params={
         "part": "snippet", "q": f"{config.PROJECT} tutorial", "type": "video", "order": "viewCount",
-        "publishedAfter": since, "maxResults": videos, "key": config.YOUTUBE_API_KEY})
+        "publishedAfter": since, "maxResults": videos}, headers={"x-goog-api-key": config.YOUTUBE_API_KEY})
     r.raise_for_status()
     out = []
     for v in r.json().get("items", []):
         vid, vtitle = v["id"]["videoId"], html.unescape(v["snippet"]["title"])
         cr = await c.get("https://www.googleapis.com/youtube/v3/commentThreads", params={
             "part": "snippet", "videoId": vid, "order": "relevance", "maxResults": 50,
-            "textFormat": "plainText", "key": config.YOUTUBE_API_KEY})
+            "textFormat": "plainText"}, headers={"x-goog-api-key": config.YOUTUBE_API_KEY})
         if cr.status_code != 200:  # comments disabled on this video
             continue
         kept = 0
@@ -124,8 +124,10 @@ async def collect() -> tuple[list[dict], dict]:
     items = []
     for name, res in zip(jobs, results):
         if isinstance(res, BaseException):
-            log.warning("%s failed: %s", name, res)
-            report[name] = {"ok": False, "error": str(res)[:160]}
+            # never echo exception text: it can contain request URLs
+            reason = f"HTTP {res.response.status_code}" if isinstance(res, httpx.HTTPStatusError) else type(res).__name__
+            log.warning("%s failed: %s", name, reason)
+            report[name] = {"ok": False, "error": reason}
         else:
             items += res
             report[name] = {"ok": True, "count": len(res)}

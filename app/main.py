@@ -332,9 +332,8 @@ async def ask(body: AskIn, request: Request):
         raise HTTPException(429, "That's a lot of questions at once. Try again in a few minutes.")
     try:
         out = await agent.ask(p, body.question, body.escalate)
-        if out.get("queued") and band.enabled():  # tell the team where they already work
-            _background(band.post(f"New public question for {p['repo']} is waiting in Ember: "
-                                  f"{body.question.splitlines()[0][:140]}"))
+        if out.get("new") and band.enabled():  # tell the team where they already work
+            _background(band.notify_queued(p["repo"]))
         return out
     except llm.LLMError:
         raise HTTPException(503, "Answers are busy right now. Try again in a minute.")

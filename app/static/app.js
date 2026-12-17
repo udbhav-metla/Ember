@@ -176,7 +176,7 @@ function checkList(checks) {
   const bad = checks.filter((c) => !c.ok);
   return `<details class="checks" ${bad.length ? "open" : ""}>
     <summary>${bad.length === 1 ? "1 command or link isn't in your past answers or docs. Check it before sending" : bad.length ? `${bad.length} commands or links aren't in your past answers or docs. Check them before sending` : checks.length === 1 ? "The command or link comes from your past answers or docs" : `All ${checks.length} commands and links come from your past answers or docs`}</summary>
-    <ul>${checks.map((c) => `<li class="${c.ok ? "ok" : "unverified"}"><span>${c.ok ? "Found" : "Not found"}</span><code>${esc(c.text)}</code></li>`).join("")}</ul>
+    <ul>${checks.map((c) => `<li class="${c.ok ? "ok" : "unverified"}"><span>${c.ok ? "Found" : c.asker ? "Only in the question" : "Not found"}</span><code>${esc(c.text)}</code></li>`).join("")}</ul>
   </details>`;
 }
 

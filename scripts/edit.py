@@ -1,0 +1,407 @@
+"""Cuts the demo video to the narration: one voice clip per line, footage from docs/video/shots.
+
+    .venv\\Scripts\\python scripts\\edit.py --voice-dir path\\to\\recordings   # your 17 clips, in name order
+    .venv\\Scripts\\python scripts\\edit.py --preview                         # Windows' built-in voice, for timing
+
+Writes docs/video/ember-final.mp4 (1920x1080, 30 fps): short-form editing, so jump cuts with a whip zoom and a
+whoosh on every scene change, punch-ins on clicks, captions that pop in a few words at a time, big callouts with
+pops, clicks and typing ticks, and a progress bar. Sound effects are synthesized here (no downloads).
+"""
+import argparse
+import json
+import re
+import subprocess
+import wave
+from pathlib import Path
+
+import imageio_ffmpeg
+import numpy as np
+
+ROOT = Path(__file__).resolve().parents[1]
+VID = ROOT / "docs" / "video"
+SHOTS = VID / "shots"
+WORK = VID / "work"
+FFMPEG = imageio_ffmpeg.get_ffmpeg_exe()
+SR = 48000
+GAP = 0.12  # breath between lines: tight, short-form pacing
+
+ORANGE, NAVY, WHITE, RED = "&H0050A0FF&", "&H00402A12&", "&H00FFFFFF&", "&H005A5AFF&"  # ASS is BGR
+
+# what you say | footage (shot, second it starts at) | zoom focus | callout | extra sound
+LINES = [
+    dict(say="Hi, I'm Udbhav. I built Ember, an inbox for open-source maintainers.",
+         shot="hero", at=0, focus=(0.3, 0.45), sticker="POV: you answer the same GitHub question every week"),
+    dict(say="It drafts replies from your past answers, learns your style from your edits, and lets the public ask "
+             "your past answers directly.", shot="finale", at=2, focus=(0.7, 0.35)),
+    dict(say="The memory runs on Hindsight.", shot="memory", at=0.4, focus=(0.85, 0.3),
+         callout="powered by Hindsight memory"),
+    dict(say="Maintainers answer the same question every week, across GitHub, YouTube and forums.",
+         shot="chapters", at=0, focus=(0.6, 0.4), callout="same question. every. week."),
+    dict(say="Without memory, an AI draft is generic.", shot="inbox", at=0.2, focus=(0.2, 0.4)),
+    dict(say="Here's the draft without memory: long, a greeting, a sign-off, no real fix. I'd rewrite most of it.",
+         shot="compare", at=0.4, focus=(0.35, 0.5), callout="397 words of filler", bad=True),
+    dict(say="Now with memory. Before writing, Ember recalls related answers from Hindsight.",
+         shot="draft", at=0, focus=(0.55, 0.45), callout="139 words. straight to the fix"),
+    dict(say="These are the ones it pulled, and these are the ones it actually used.",
+         shot="draft", at=4.2, focus=(0.55, 0.5)),
+    dict(say="Every command and link is checked against my past answers. Anything I never said gets flagged in red.",
+         shot="checks", at=0, focus=(0.4, 0.45), callout="no made-up commands"),
+    dict(say="When I mark it answered, Ember saves two memories: my reply for the public, and the asker's question, "
+             "kept private.", shot="answer", at=0, focus=(0.6, 0.6), callout="public reply + private question"),
+    dict(say="Then it learns a lesson from my edit, and the voice model updates.",
+         shot="memory", at=1.2, focus=(0.85, 0.45)),
+    dict(say="This is the public page. It only recalls approved answers.", shot="ask", at=0.2, focus=(0.5, 0.3)),
+    dict(say="Here's the answer, built from my past replies.", shot="ask", at="reveal", focus=(0.5, 0.45),
+         sfx="ding"),
+    dict(say="And the proof: with memory, drafts needed almost no changes. Without it, most of each reply was "
+             "rewritten.", shot="report", at="reveal", focus=(0.5, 0.5), callout="84% rewritten  >  under 2%",
+         sfx="impact"),
+    dict(say="What surprised me: the hard part of agent memory isn't recall. It's trust.",
+         shot="hero", at=4, focus=(0.32, 0.55), callout="it's trust", sfx="impact"),
+    dict(say="Once I tagged every memory by who it came from, the public page could safely answer for me.",
+         shot="finale", at=7, focus=(0.6, 0.4)),
+    dict(say="The code's on GitHub. Link below.", shot="hero", at=9, focus=(0.3, 0.45),
+         callout="github.com/udbhav-metla/Ember"),
+]
+
+KEYWORDS = {"memory", "hindsight", "ember", "trust", "public", "approved", "red", "voice", "private", "proof",
+            "never", "generic", "github", "used", "pulled", "same", "two", "lesson", "safely"}
+
+
+# ---------- sound effects, synthesized ----------
+def env(n, attack, decay):
+    t = np.arange(n) / SR
+    return np.minimum(1, t / max(attack, 1e-4)) * np.exp(-t / decay)
+
+
+def noise(n, seed):
+    return np.random.default_rng(seed).standard_normal(n)
+
+
+def lowpass(x, k):
+    k = max(1, int(k))
+    return np.convolve(x, np.ones(k) / k, mode="same")
+
+
+def sfx_whoosh():
+    n = int(0.42 * SR)
+    t = np.arange(n) / n
+    x = noise(n, 1)
+    out = np.zeros(n)
+    for i, k in enumerate((40, 16, 6)):  # noise sweeping from dark to bright and back
+        w = np.exp(-((t - (0.35 + 0.15 * i)) ** 2) / 0.02)
+        out += lowpass(x, k) * w
+    return out / np.abs(out).max() * 0.55
+
+
+def sfx_click():
+    n = int(0.05 * SR)
+    t = np.arange(n) / SR
+    return (noise(n, 2) * env(n, 0.0005, 0.004) * 0.5 + np.sin(2 * np.pi * 1800 * t) * env(n, 0.0005, 0.012)) * 0.5
+
+
+def sfx_tick(seed):
+    n = int(0.03 * SR)
+    return lowpass(noise(n, seed), 3) * env(n, 0.0003, 0.005) * 0.22
+
+
+def sfx_pop():
+    n = int(0.12 * SR)
+    t = np.arange(n) / SR
+    f = 500 + 900 * (t / t[-1])
+    return np.sin(2 * np.pi * np.cumsum(f) / SR) * env(n, 0.002, 0.035) * 0.55
+
+
+def sfx_ding():
+    n = int(1.1 * SR)
+    t = np.arange(n) / SR
+    tone = sum(a * np.sin(2 * np.pi * f * t) for f, a in ((1318.5, 1), (1975.5, 0.45), (2637, 0.2)))
+    return tone * env(n, 0.003, 0.32) * 0.3
+
+
+def sfx_impact():
+    n = int(0.9 * SR)
+    t = np.arange(n) / SR
+    f = 110 * np.exp(-t * 6) + 42
+    boom = np.sin(2 * np.pi * np.cumsum(f) / SR) * env(n, 0.002, 0.28)
+    return (boom + lowpass(noise(n, 3), 8) * env(n, 0.001, 0.05) * 0.6) * 0.7
+
+
+SFX = {"whoosh": sfx_whoosh(), "click": sfx_click(), "pop": sfx_pop(), "ding": sfx_ding(),
+       "impact": sfx_impact(), "tick": [sfx_tick(s) for s in range(4, 10)]}
+
+
+# ---------- voice ----------
+def read_audio(path) -> np.ndarray:
+    raw = subprocess.run([FFMPEG, "-loglevel", "error", "-i", str(path), "-f", "s16le", "-ac", "1", "-ar", str(SR),
+                          "-"], capture_output=True, check=True).stdout
+    return np.frombuffer(raw, np.int16).astype(np.float32) / 32768
+
+
+def trim_silence(x: np.ndarray) -> np.ndarray:
+    win = int(0.02 * SR)
+    frames = np.sqrt(np.convolve(x ** 2, np.ones(win) / win, mode="same"))
+    loud = np.where(frames > max(0.01, frames.max() * 0.06))[0]
+    if not len(loud):
+        return x
+    pad = int(0.06 * SR)
+    return x[max(0, loud[0] - pad): loud[-1] + pad]
+
+
+def level(x: np.ndarray) -> np.ndarray:
+    rms = np.sqrt(np.mean(x ** 2)) or 1
+    return x * (0.1 / rms)  # about -20 dBFS: room on top for the effects
+
+
+def tts_preview(n: int) -> list[Path]:
+    """Windows' built-in voice reads each line: a stand-in to check the cut until the real takes arrive."""
+    out = WORK / "tts"
+    out.mkdir(parents=True, exist_ok=True)
+    script = out / "speak.ps1"
+    lines = "\n".join(f"$s.SetOutputToWaveFile('{out / f'{i:02d}.wav'}'); $s.Speak('{l['say'].replace(chr(39), chr(39) * 2)}')"
+                      for i, l in enumerate(LINES[:n], 1))
+    script.write_text("Add-Type -AssemblyName System.Speech\n$s = New-Object System.Speech.Synthesis.SpeechSynthesizer\n"
+                      "$s.Rate = 1\n" + lines + "\n$s.Dispose()\n", encoding="utf-8")
+    subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script)], check=True)
+    return [out / f"{i:02d}.wav" for i in range(1, n + 1)]
+
+
+# ---------- picture ----------
+def clip_length(path) -> float:
+    err = subprocess.run([FFMPEG, "-hide_banner", "-i", str(path), "-f", "null", "-"], capture_output=True,
+                         text=True).stderr
+    return float(sum(x * float(y) for x, y in zip((3600, 60, 1), re.findall(r"time=(\d+):(\d+):([\d.]+)", err)[-1])))
+
+
+def first_good_frame(path) -> float:
+    """The recorder's first frames can be the page still sizing up: a small page on grey. Find where it fills."""
+    raw = subprocess.run([FFMPEG, "-loglevel", "error", "-i", str(path), "-t", "8", "-vf", "fps=10,scale=32:18",
+                          "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True, check=True).stdout
+    frames = np.frombuffer(raw, np.uint8).reshape(-1, 18, 32, 3).astype(int)
+    for k, f in enumerate(frames):
+        corner = f[12:, 22:].reshape(-1, 3)
+        grey = np.mean((np.abs(corner - 128) < 12).all(axis=1))
+        if grey < 0.3:
+            return k / 10
+    return 0.0
+
+
+def clean_shot(name) -> Path:
+    src = SHOTS / f"{name}.mp4"
+    cut = first_good_frame(src)
+    if cut < 0.05:
+        return src
+    out = WORK / "clean" / f"{name}.mp4"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run([FFMPEG, "-y", "-loglevel", "error", "-ss", f"{cut + 0.1:.2f}", "-i", str(src), "-c:v", "libx264",
+                    "-preset", "fast", "-crf", "16", str(out)], check=True)
+    print(f"  {name}: cut {cut + 0.1:.1f}s of unsized frames", flush=True)
+    return out
+
+
+def shot_meta():
+    """Clips can come out shorter than logged (the recorder drops frames under load); they end where the action
+    ends, so shift every logged time by the difference."""
+    meta = json.loads((SHOTS / "shots.json").read_text())
+    for name, m in meta.items():
+        m["path"] = clean_shot(name)
+        real = clip_length(m["path"])
+        m["shift"] = real - m["duration"]
+        m["duration"] = real
+        for e in m["events"]:
+            e["t"] += m["shift"]
+    return meta
+
+
+def in_point(line, meta):
+    at = line["at"]
+    if at == "reveal":
+        rv = [e["t"] for e in meta[line["shot"]]["events"] if e["kind"] == "reveal"]
+        return max(0, (rv[0] if rv else 0) - 0.4)
+    return max(0, min(at + meta[line["shot"]]["shift"], meta[line["shot"]]["duration"] - 1.5))
+
+
+def render_segment(i, line, start, dur, meta, new_scene):
+    m = meta[line["shot"]]
+    avail = m["duration"] - start
+    slow = min(1.5, max(1.0, dur / max(avail, 0.1)))  # stretch slightly when the footage is short, then hold
+    fx, fy = line["focus"]
+    # punch-in: on the first click inside this segment, cut to 1.28x centred on the click
+    clicks = [e for e in m["events"] if e["kind"] == "click" and start + 0.3 < e["t"] < start + dur / slow - 0.4]
+    z0, z1 = (1.0, 1.08) if i % 2 else (1.1, 1.2)  # alternate wide and tight framing between lines
+    base = f"({z0}+{z1 - z0}*t/{dur:.3f})"
+    whip = "(1+0.14*max(0,1-t/0.22))" if new_scene else "1"
+    zexpr, xexpr, yexpr = f"{base}*{whip}", f"(in_w-1920)*{fx}", f"(in_h-1080)*{fy}"
+    if clicks:
+        c = clicks[0]
+        tc = (c["t"] - start) * slow
+        px, py = c["x"] / 1920, c["y"] / 1080
+        zexpr = f"if(gte(t,{tc:.3f}),1.32,{zexpr})"
+        xexpr = f"if(gte(t,{tc:.3f}),(in_w-1920)*{px:.3f},{xexpr})"
+        yexpr = f"if(gte(t,{tc:.3f}),(in_h-1080)*{py:.3f},{yexpr})"
+    vf = (f"trim=start={start:.3f},setpts=(PTS-STARTPTS)*{slow:.3f},tpad=stop_mode=clone:stop_duration={dur + 1:.2f},"
+          f"trim=duration={dur:.3f},fps=30,"
+          f"scale=w='trunc(1920*{zexpr}/2)*2':h=-2:eval=frame:flags=bicubic,"
+          f"crop=1920:1080:x='max(0,min(in_w-1920,{xexpr}))':y='max(0,min(in_h-1080,{yexpr}))',setsar=1,format=yuv420p")
+    out = WORK / f"seg{i:02d}.mp4"
+    subprocess.run([FFMPEG, "-y", "-loglevel", "error", "-i", str(m["path"]), "-vf", vf, "-an",
+                    "-c:v", "libx264", "-preset", "medium", "-crf", "17", str(out)], check=True)
+    # clicks and keystrokes that land in this segment, in segment time
+    hits = [((e["t"] - start) * slow, e["kind"]) for e in m["events"]
+            if e["kind"] in ("click", "key") and 0 <= (e["t"] - start) * slow < dur]
+    return out, hits
+
+
+# ---------- captions and callouts (ASS) ----------
+def ass_time(s):
+    return f"{int(s // 3600)}:{int(s % 3600 // 60):02d}:{s % 60:05.2f}"
+
+
+def chunks(text):
+    words = text.split()
+    out, cur = [], []
+    for w in words:
+        cur.append(w)
+        if len(cur) == 3 or re.search(r"[.,:?!]$", w):
+            out.append(cur)
+            cur = []
+    if cur:
+        out.append(cur)
+    return out
+
+
+def caption_text(words):
+    parts = []
+    for w in words:
+        bare = re.sub(r"[^\w'-]", "", w).lower()
+        parts.append("{\\c" + ORANGE + "}" + w + "{\\c" + WHITE + "}" if bare in KEYWORDS else w)
+    return " ".join(parts)
+
+
+def build_ass(timeline):
+    head = f"""[Script Info]
+ScriptType: v4.00+
+PlayResX: 1920
+PlayResY: 1080
+WrapStyle: 0
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Cap,Segoe UI Black,84,{WHITE},{WHITE},&H00000000&,&H96000000&,0,0,0,0,100,100,0,0,1,7,3,2,120,120,96,1
+Style: Callout,Segoe UI Black,92,{NAVY},{NAVY},{ORANGE},&H00000000&,0,0,0,0,100,100,0,0,3,22,0,8,120,120,110,1
+Style: Bad,Segoe UI Black,92,{WHITE},{WHITE},{RED},&H00000000&,0,0,0,0,100,100,0,0,3,22,0,8,120,120,110,1
+Style: Sticker,Segoe UI Black,54,&H00101010&,&H00101010&,{WHITE},&H00000000&,0,0,0,0,100,100,0,0,3,16,0,8,120,120,70,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+"""
+    pop = "{\\fscx40\\fscy40\\t(0,90,\\fscx108\\fscy108)\\t(90,160,\\fscx100\\fscy100)}"
+    ev, pops = [], []
+    for line, t0, dur, voice_dur in timeline:
+        groups = chunks(line["say"])
+        weights = [sum(len(w) for w in g) + 4 for g in groups]
+        t = t0 + 0.04
+        for g, w in zip(groups, weights):
+            d = voice_dur * w / sum(weights)
+            ev.append(f"Dialogue: 1,{ass_time(t)},{ass_time(t + d)},Cap,,0,0,0,,{pop}{caption_text(g)}")
+            t += d
+        if line.get("callout"):
+            ct = t0 + min(0.6, dur * 0.2)
+            style = "Bad" if line.get("bad") else "Callout"
+            ev.append(f"Dialogue: 2,{ass_time(ct)},{ass_time(t0 + dur - 0.05)},{style},,0,0,0,,"
+                      "{\\fad(0,120)\\frz-2\\fscx0\\fscy0\\t(0,130,\\fscx112\\fscy112)\\t(130,220,\\fscx100\\fscy100)}"
+                      + line["callout"])
+            pops.append(ct)
+        if line.get("sticker"):
+            ev.append(f"Dialogue: 2,{ass_time(t0 + 0.2)},{ass_time(t0 + dur)},Sticker,,0,0,0,,"
+                      "{\\frz2\\fscx0\\fscy0\\t(0,140,\\fscx110\\fscy110)\\t(140,230,\\fscx100\\fscy100)}"
+                      + line["sticker"])
+            pops.append(t0 + 0.2)
+    return head + "\n".join(ev) + "\n", pops
+
+
+# ---------- assembly ----------
+def write_wav(path, x):
+    x = np.clip(x, -1, 1)
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(SR)
+        w.writeframes((x * 32767).astype(np.int16).tobytes())
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--voice-dir", help="folder with one recording per line, sorted by file name")
+    ap.add_argument("--preview", action="store_true", help="use Windows' built-in voice instead")
+    a = ap.parse_args()
+    WORK.mkdir(parents=True, exist_ok=True)
+    if a.voice_dir:
+        files = sorted((p for p in Path(a.voice_dir).iterdir() if p.suffix.lower() in
+                        (".wav", ".mp3", ".m4a", ".aac", ".ogg", ".opus", ".flac", ".webm", ".mp4")),
+                       key=lambda p: [int(s) if s.isdigit() else s.lower() for s in re.split(r"(\d+)", p.name)])
+        if len(files) != len(LINES):
+            raise SystemExit(f"Found {len(files)} recordings, expected {len(LINES)} (one per line).")
+    else:
+        files = tts_preview(len(LINES))
+    voices = [level(trim_silence(read_audio(f))) for f in files]
+
+    meta = shot_meta()
+    timeline, segs, t, prev_shot = [], [], 0.0, None
+    sfx_at = []  # (time, name)
+    for i, (line, v) in enumerate(zip(LINES, voices)):
+        vd = len(v) / SR
+        dur = vd + GAP
+        new_scene = line["shot"] != prev_shot
+        path, hits = render_segment(i, line, in_point(line, meta), dur, meta, new_scene)
+        segs.append(path)
+        timeline.append((line, t, dur, vd))
+        if new_scene and i:
+            sfx_at.append((t - 0.18, "whoosh"))
+        for ht, kind in hits:
+            sfx_at.append((t + ht, "click" if kind == "click" else "tick"))
+        if line.get("sfx"):
+            sfx_at.append((t + 0.15, line["sfx"]))
+        t += dur
+        prev_shot = line["shot"]
+        print(f"{i + 1:2d}  {timeline[-1][1]:6.2f}s  {dur:5.2f}s  {line['shot']}", flush=True)
+    total = t
+
+    ass, pops = build_ass(timeline)
+    (WORK / "captions.ass").write_text(ass, encoding="utf-8")
+    sfx_at += [(p, "pop") for p in pops]
+
+    mix = np.zeros(int((total + 1.5) * SR), np.float32)
+    for (line, t0, dur, vd), v in zip(timeline, voices):
+        s = int(t0 * SR)
+        mix[s:s + len(v)] += v
+    ticks = 0
+    for st, name in sfx_at:
+        clip = SFX[name][ticks % len(SFX[name])] if name == "tick" else SFX[name]
+        ticks += name == "tick"
+        gain = {"whoosh": 0.5, "click": 0.55, "tick": 0.6, "pop": 0.4, "ding": 0.45, "impact": 0.5}[name]
+        s = max(0, int(st * SR))
+        mix[s:s + len(clip)] += clip[: len(mix) - s] * gain
+    peak = np.abs(mix).max()
+    if peak > 0.95:  # gentle limiter: scale down only the overshoot
+        mix = np.tanh(mix / peak * 1.4) / np.tanh(1.4) * 0.95
+    write_wav(WORK / "mix.wav", mix[: int(total * SR)])
+
+    (WORK / "list.txt").write_text("".join(f"file '{p.as_posix()}'\n" for p in segs))
+    final = VID / "ember-final.mp4"
+    ass_path = (WORK / "captions.ass").as_posix().replace(":", r"\:")
+    subprocess.run([FFMPEG, "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", str(WORK / "list.txt"),
+                    "-i", str(WORK / "mix.wav"),
+                    "-vf", f"drawbox=x=0:y=0:w='iw*t/{total:.2f}':h=10:color=0xFFA050@0.95:t=fill,ass='{ass_path}'",
+                    "-map", "0:v", "-map", "1:a", "-c:v", "libx264", "-preset", "slow", "-crf", "18",
+                    "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart",
+                    "-t", f"{total:.2f}", str(final)], check=True)
+    # the timestamps to read from
+    (VID / "script-timestamps.txt").write_text("\n".join(
+        f"{i:02d}  {int(t0 // 60)}:{t0 % 60:05.2f}  ({dur:.1f}s)  {line['say']}"
+        for i, (line, t0, dur, vd) in enumerate(timeline, 1)) + "\n", encoding="utf-8")
+    print(f"wrote {final}  {total:.1f}s  {final.stat().st_size / 1e6:.1f} MB")
+
+
+if __name__ == "__main__":
+    main()

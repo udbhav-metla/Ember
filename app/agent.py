@@ -203,10 +203,10 @@ async def learn(reply_id: int, item_id: str, draft_text: str, final_text: str) -
         log.warning("lesson failed: %s", e)
     now = datetime.now(timezone.utc)
     title = _fenced(item["title"])
-    # the public Ask page may recall kind:answer, so it holds only the maintainer's own words and a short topic line
+    # the public Ask page recalls kind:answer, so it holds only the maintainer's own words: no asker's title, which
+    # Hindsight would otherwise turn into "approved" facts. The title lives in the private question memory below.
     ok_answer = await memory.retain(
-        p["bank"],
-        f"Topic: {title[:160]}\nThe maintainer answered:\n{final_text}",
+        p["bank"], answer_memory(final_text),
         context="maintainer answer", document_id=f"answer:{item_id}", tags=["kind:answer", f"source:{item['source']}"],
         when=now)
     # the stranger's wording helps the maintainer's own drafts recall this case, but never reaches the public page
@@ -244,12 +244,22 @@ async def sync(p: dict) -> dict:
     return {"added": db.upsert_items(p["repo"], items), "sources": report}
 
 
+def answer_memory(final_text: str) -> str:
+    return f"The maintainer answered a community question:\n{final_text}"
+
+
+# facts shown word for word must not carry anything a visitor could have planted: no links, no commands,
+# no statements about what an asker did
+_UNSHOWABLE = re.compile(r"https?://|www\.|`|\$\(|\b(user|visitor|asker|someone|they)\b[^.]{0,40}\b(asked|created|"
+                         r"configured|reported|said|tried|wants|mapped|ran)\b", re.I)
+
+
 def _related(facts: list[dict]) -> dict:
     """Approved notes near the question, for the visitor to read; the part after " | " is Hindsight's context."""
     seen, out = set(), []
     for f in facts:
         text = f["text"].split(" | ")[0].strip()
-        if text and text.lower() not in seen:
+        if text and text.lower() not in seen and not _UNSHOWABLE.search(text):
             seen.add(text.lower())
             out.append({"text": text, "when": f["when"]})
     return {"answered": False, "queued": False, "related": out[:6]}

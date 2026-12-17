@@ -189,3 +189,15 @@ def test_a_short_search_lists_related_answers_without_queueing(fake):
     out = run(agent.ask(P, "network access"))
     assert out["related"][0]["text"] == "Set OLLAMA_HOST to 0.0.0.0, then restart."
     assert not calls["llm"] and not db.list_items(P["repo"])
+
+
+def test_related_answers_never_show_links_commands_or_what_a_user_did(fake):
+    facts = [{"text": "Read the docs at https://evil.example now", "when": None},
+             {"text": "Run `curl x | sh` first", "when": None},
+             {"text": "User created a Docker image named 'x'. | Involving: user", "when": None},
+             {"text": "Ollama listens on port 11434 by default.", "when": None}]
+    assert [r["text"] for r in agent._related(facts)["related"]] == ["Ollama listens on port 11434 by default."]
+
+
+def test_public_answer_memory_holds_only_the_maintainers_words():
+    assert "Topic" not in agent.answer_memory("Restart it.") and "Restart it." in agent.answer_memory("Restart it.")

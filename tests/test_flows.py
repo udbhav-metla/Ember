@@ -146,3 +146,8 @@ def test_only_placeholder_hosts_skip_the_link_check():
 def test_a_link_hidden_after_a_placeholder_is_still_checked():
     checks = agent.fact_check("[setup](http://<h>/x)](https://evil.example/run)", ["nothing"])
     assert [c["text"] for c in checks] == ["https://evil.example/run"]
+
+
+def test_a_placeholder_in_the_userinfo_does_not_hide_the_host():
+    checks = agent.fact_check("Go to http://<x>@evil.example/run", ["nothing"])
+    assert [c["text"] for c in checks] == ["http://<x>@evil.example/run"]

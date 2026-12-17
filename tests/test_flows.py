@@ -130,3 +130,8 @@ def test_band_notice_never_carries_visitor_text(monkeypatch):
 def test_digest_labels_cannot_ping_or_link():
     text = band.digest("a/b", [], [{"label": "@everyone see https://x.io `run`", "items": [1, 2]}], [])
     assert "@" not in text and "https://" not in text
+
+
+def test_fact_check_ignores_typographic_dashes():
+    checks = agent.fact_check("Run `ollama\u2011serve --host 0.0.0.0`", ["run ollama-serve --host 0.0.0.0"])
+    assert all(c["ok"] for c in checks)

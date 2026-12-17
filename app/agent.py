@@ -78,8 +78,14 @@ _FENCED = re.compile(r"```[\w-]*\n(.*?)```", re.S)
 _INLINE = re.compile(r"`([^`\n]{3,})`")
 
 
+_LOOKALIKES = str.maketrans({"\u2010": "-", "\u2011": "-", "\u2012": "-", "\u2013": "-", "\u2014": "-",
+                             "\u2212": "-", "\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"',
+                             "\u00a0": " ", "\u202f": " "})
+
+
 def _norm(t: str) -> str:
-    return re.sub(r"\s+", " ", t).strip().lower()
+    # models often emit typographic dashes and quotes inside commands; compare them as the ASCII the shell sees
+    return re.sub(r"\s+", " ", t.translate(_LOOKALIKES)).strip().lower()
 
 
 def fact_check(reply: str, sources: list[str], asker: str = "") -> list[dict]:
@@ -101,7 +107,8 @@ def fact_check(reply: str, sources: list[str], asker: str = "") -> list[dict]:
             out.append({"kind": kind, "text": text.strip(), "ok": ok, "asker": not ok and bool(theirs) and key in theirs})
 
     for url in _URL.findall(reply):
-        add("link", url.rstrip(".,;:"))
+        if "<" not in url and "{" not in url:  # placeholders like http://<your-host>:11434 aren't links
+            add("link", url.rstrip(".,;:"))
     for block in _FENCED.findall(reply):
         for line in block.splitlines():
             line = line.split("  #")[0].split(" # ")[0].strip()

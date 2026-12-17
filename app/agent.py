@@ -83,7 +83,6 @@ _LOOKALIKES = str.maketrans({"\u2010": "-", "\u2011": "-", "\u2012": "-", "\u201
                              "\u00a0": " ", "\u202f": " "})
 
 
-_PLACEHOLDER_URL = re.compile(r"https?://(<[^<>\s]+>|\{[^{}\s]+\})(:\d+)?(?=[/\s`)\]]|$)\S*")
 _CODE_OR_URL = re.compile(r"```.*?```|`[^`\n]+`|https?://\S+", re.S)
 
 
@@ -116,8 +115,9 @@ def fact_check(reply: str, sources: list[str], asker: str = "") -> list[dict]:
             ok = key in corpus
             out.append({"kind": kind, "text": text.strip(), "ok": ok, "asker": not ok and bool(theirs) and key in theirs})
 
-    for url in _URL.findall(_PLACEHOLDER_URL.sub(" ", reply)):  # http://<your-host>:11434 points nowhere
-        add("link", url.rstrip(".,;:"))
+    for url in _URL.findall(reply):
+        if url.split("://", 1)[1][:1] not in "<{":  # only http://<your-host>... points nowhere; check the rest
+            add("link", url.rstrip(".,;:"))
     for block in _FENCED.findall(reply):
         for line in block.splitlines():
             line = line.split("  #")[0].split(" # ")[0].strip()

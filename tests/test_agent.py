@@ -71,3 +71,18 @@ def test_small_bad_requests_get_clear_errors(monkeypatch):
         assert c.post("/api/items/nope/restore").status_code == 404
         r = c.post("/api/ask", json={"project": "a/b", "question": "😀😀😀😀😀😀😀😀😀"})
         assert r.status_code == 422 and "in words" in r.json()["detail"]
+
+
+def test_render_address_is_trusted_and_locks_the_inbox(monkeypatch):
+    from app import config, main
+    monkeypatch.setattr(config, "ADMIN_KEY", "")
+    monkeypatch.setattr(config, "HOSTS", ["ember.onrender.com"])
+    req = type("R", (), {"client": type("C", (), {"host": "127.0.0.1"})(), "cookies": {}})()
+    assert not main._is_maintainer(req)  # behind a host's proxy, looking local proves nothing
+
+
+def test_only_the_last_forwarded_address_counts_on_render(monkeypatch):
+    from app import main
+    monkeypatch.setenv("RENDER", "true")
+    req = type("R", (), {"headers": {"x-forwarded-for": "6.6.6.6, 203.0.113.9"}, "client": None})()
+    assert main._visitor_ip(req) == "203.0.113.9"

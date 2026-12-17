@@ -1,0 +1,67 @@
+{
+  "repo": "ollama/ollama",
+  "ran_at": 1797507243.3729947,
+  "editor": "no greetings, no sign-offs, no headings, under 90 words",
+  "rounds": [
+    {
+      "round": 1,
+      "title": "inkling-2-mini fails to start with CUDA out-of-memory error during KV cache allocation (8GB VRAM + 32GB RAM)",
+      "with_memory": 0.022,
+      "without_memory": 1.0
+    },
+    {
+      "round": 2,
+      "title": "gemma4 renderer drops tool-schema `pattern` (all levels) and `enum`/`description` on properties inside array items",
+      "with_memory": 0.021,
+      "without_memory": 0.353
+    },
+    {
+      "round": 3,
+      "title": "gemma4: tool call dropped when the model writes an extra ` ` before the closing brackets",
+      "with_memory": 0.0,
+      "without_memory": 0.726
+    },
+    {
+      "round": 4,
+      "title": "MLX runner: a long request evicts the saved history of both thinking modes before it reaches disk, so the next think on/off switch re-reads the prompt (qwen4)",
+      "with_memory": 0.0,
+      "without_memory": 0.947
+    },
+    {
+      "round": 5,
+      "title": "app: switching model during a chat leaves empty replies, hides the first message, and doesn't show which model answered",
+      "with_memory": 0.0,
+      "without_memory": 0.87
+    },
+    {
+      "round": 6,
+      "title": "app: \"A newer version of is available\" keeps showing although the model matches the registry",
+      "with_memory": 0.0,
+      "without_memory": 0.691
+    },
+    {
+      "round": 7,
+      "title": "ollama.com and app: favorites / saved models",
+      "with_memory": 0.0,
+      "without_memory": 0.056
+    },
+    {
+      "round": 8,
+      "title": "ollama.com: signing in from the app lands on /download instead of a confirmation or account page",
+      "with_memory": 0.0,
+      "without_memory": 0.895
+    },
+    {
+      "round": 9,
+      "title": "ollama launch shows a raw HEAD EOF when the local connection drops at startup",
+      "with_memory": 0.0,
+      "without_memory": 0.743
+    },
+    {
+      "round": 10,
+      "title": "Objective-C .m and .mm and C++ .cxx files rejected when uploading files",
+      "with_memory": 0.0,
+      "without_memory": 0.881
+    }
+  ]
+}

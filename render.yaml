@@ -1,0 +1,26 @@
+# One-click Render setup: New > Blueprint, pick this repo, fill in the keys it asks for.
+services:
+  - type: web
+    name: ember
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/projects
+    envVars:
+      - key: EMBER_ADMIN_KEY      # the maintainer sign-in; Render makes a random one, see it under Environment
+        generateValue: true
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: HINDSIGHT_API_KEY
+        sync: false
+      - key: HINDSIGHT_BASE_URL
+        sync: false
+      - key: GITHUB_TOKEN
+        sync: false
+      - key: YOUTUBE_API_KEY
+        sync: false
+      - key: EXA_API_KEY
+        sync: false
+      - key: PYTHONIOENCODING
+        value: utf-8

@@ -29,17 +29,18 @@ def test_ask_rate_limit():
     assert results[:-1] == [False] * main.ASK_LIMIT and results[-1] is True
 
 
-def _client(monkeypatch, key="s3cret"):
+def _client(monkeypatch, key="s3cret-long-enough-key"):
     from fastapi.testclient import TestClient
     from app import config
     from app.main import app
     monkeypatch.setattr(config, "ADMIN_KEY", key)
+    monkeypatch.setattr(config, "HOSTS", [])
     return TestClient(app, base_url="http://localhost")
 
 
 def test_repo_names_reject_dot_segments(monkeypatch):
     with _client(monkeypatch) as c:
-        assert c.post("/api/login", json={"key": "s3cret"}).status_code == 200
+        assert c.post("/api/login", json={"key": "s3cret-long-enough-key"}).status_code == 200
         for bad in ("../etc", "a/..", "./x", "no-slash"):
             assert c.post("/api/projects", json={"repo": bad}).status_code == 422, bad
 
@@ -53,8 +54,8 @@ def test_maintainer_routes_need_the_key(monkeypatch):
         assert c.post("/api/login", json={"key": "wrong"}).status_code == 401
         # public pages stay open
         assert c.get("/").status_code == 200 and c.get("/api/projects").status_code == 200
-        assert c.post("/api/login", json={"key": "s3cret"}).status_code == 200
-        assert "s3cret" not in c.cookies.get("ember_admin", "")
+        assert c.post("/api/login", json={"key": "s3cret-long-enough-key"}).status_code == 200
+        assert "s3cret-long-enough-key" not in c.cookies.get("ember_admin", "")
         assert c.get("/api/inbox").status_code == 200
 
 
@@ -66,7 +67,7 @@ def test_deployed_without_a_key_stays_locked(monkeypatch):
 
 def test_small_bad_requests_get_clear_errors(monkeypatch):
     with _client(monkeypatch) as c:
-        assert c.post("/api/login", json={"key": "s3cret"}).status_code == 200
+        assert c.post("/api/login", json={"key": "s3cret-long-enough-key"}).status_code == 200
         assert c.post("/api/items/nope/skip").status_code == 404
         assert c.post("/api/items/nope/restore").status_code == 404
         r = c.post("/api/ask", json={"project": "a/b", "question": "😀😀😀😀😀😀😀😀😀"})
@@ -103,4 +104,17 @@ def test_wrong_guesses_never_lock_out_the_right_key(monkeypatch):
     with _client(monkeypatch) as c:
         codes = [c.post("/api/login", json={"key": "guess"}).status_code for _ in range(12)]
         assert codes[:10] == [401] * 10 and codes[-1] == 429
-        assert c.post("/api/login", json={"key": "s3cret"}).status_code == 200
+        assert c.post("/api/login", json={"key": "s3cret-long-enough-key"}).status_code == 200
+
+
+def test_short_keys_are_refused(monkeypatch):
+    with _client(monkeypatch, key="short") as c:
+        assert c.post("/api/login", json={"key": "short"}).status_code == 500
+
+
+def test_a_full_inbox_answers_busy_instead_of_queueing(fake_free=None):
+    import asyncio
+    from app import agent
+    p = {"repo": "a/b", "name": "B", "bank": "B"}
+    out = asyncio.run(agent.ask(p, "How do I change the port?", escalate=True, may_queue=lambda: False))
+    assert out == {"answered": False, "queued": False, "busy": True}

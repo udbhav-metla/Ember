@@ -244,7 +244,7 @@ async def sync(p: dict) -> dict:
     return {"added": db.upsert_items(p["repo"], items), "sources": report}
 
 
-async def ask(p: dict, question: str, escalate: bool = False) -> dict:
+async def ask(p: dict, question: str, escalate: bool = False, may_queue=lambda: True) -> dict:
     """Answers from approved memory when it clearly can; otherwise queues the question in the maintainer's inbox."""
     question = _fenced(question).strip()
     facts = [] if escalate else await memory.recall(p["bank"], question, max_tokens=1500, tags=memory.PUBLIC_TAGS)
@@ -270,6 +270,8 @@ async def ask(p: dict, question: str, escalate: bool = False) -> dict:
             used = {int(n) for n in data.get("used", []) if str(n).isdigit()}
             return {"answered": True, "answer": text,
                     "sources": [{"text": f["text"], "when": f["when"]} for n, f in enumerate(facts, 1) if n in used]}
+    if not may_queue():  # the inbox is taking too many new questions: say so instead of queueing
+        return {"answered": False, "queued": False, "busy": True}
     now = datetime.now(timezone.utc).isoformat(timespec="seconds")
     digest = hashlib.sha1(f"{p['repo']}|{question.lower()}".encode()).hexdigest()[:12]
     first_line = question.splitlines()[0][:160]

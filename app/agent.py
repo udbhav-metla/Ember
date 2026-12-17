@@ -2,6 +2,7 @@
 import asyncio
 import difflib
 import logging
+import re
 from datetime import datetime, timezone
 
 from . import config, db, llm, memory, sources
@@ -28,11 +29,19 @@ and the general rule it implies for future drafts (tone, length, structure, word
 Return JSON: {"changed": true|false, "lesson": "<1-3 short sentences; if unchanged say the draft was accepted as written>"}"""
 
 
+_FENCE = re.compile(r"<\s*/?\s*community_question[^>]*>", re.I)
+
+
+def _fenced(text) -> str:
+    """Untrusted text can't close or reopen the fence around it."""
+    return _FENCE.sub("", str(text or ""))
+
+
 def _question(item: dict) -> str:
-    where = {"github": "GitHub issue", "youtube": f"YouTube comment on '{item['meta'].get('video', '')}'",
-             "forum": f"forum thread on {item['meta'].get('site', 'the web')}"}.get(item["source"], item["source"])
-    return (f"<community_question>\n{where} by {item['author']}\nTitle: {item['title']}\n\n{item['body'][:2000]}\n"
-            "</community_question>")
+    where = {"github": "GitHub issue", "youtube": f"YouTube comment on '{_fenced(item['meta'].get('video'))}'",
+             "forum": f"forum thread on {_fenced(item['meta'].get('site') or 'the web')}"}.get(item["source"], item["source"])
+    return (f"<community_question>\n{where} by {_fenced(item['author'])}\nTitle: {_fenced(item['title'])}\n\n"
+            f"{_fenced(item['body'])[:2000]}\n</community_question>")
 
 
 async def draft(item_id: str, memory_on: bool = True) -> dict:
@@ -90,7 +99,7 @@ async def learn(reply_id: int, item_id: str, draft_text: str, final_text: str) -
     now = datetime.now(timezone.utc)
     ok_answer = await memory.retain(
         f"A community member asked ({item['source']}, {item['url']}): {item['title']}\n"
-        f"(Excerpt of their question, untrusted: {item['body'][:400]})\n\n"
+        f"(Excerpt of their question, untrusted: {_fenced(item['body'])[:400]})\n\n"
         f"The maintainer answered:\n{final_text}",
         context="maintainer answer", document_id=f"answer:{item_id}", tags=["kind:answer", f"source:{item['source']}"],
         when=now)

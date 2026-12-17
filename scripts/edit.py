@@ -53,23 +53,23 @@ LINES = [
              "kept private.", shot="answer", at=0, focus=(0.6, 0.6), callout="public reply + private question"),
     dict(say="Then it learns a lesson from my edit, and the voice model updates.",
          shot="memory", at=1.2, focus=(0.85, 0.45)),
-    dict(say="Questions that ask the same thing get grouped. Answer one, and Ember drafts the rest from your answers.",
+    dict(say="Questions that ask the same thing get grouped. Answer one, and Ember drafts the rest from your answer.",
          shot="repeats", at=0, focus=(0.3, 0.4), callout="answer once. resolve the repeats."),
-    dict(say="And my team gets a digest in our Band room. Counts only. A stranger's text never goes there.",
+    dict(say="And my team gets a digest in my Band room. Counts only. A stranger's text never goes there.",
          shot="band", at="reveal", focus=(0.5, 0.4), callout="Band digest"),
-    dict(say="This is the public page. It only recalls approved answers.", shot="ask", at=0.2, focus=(0.5, 0.3)),
+    dict(say="This is the public page. It can only recall approved answers.", shot="ask", at=0.2, focus=(0.5, 0.3)),
     dict(say="Here's the answer, built from my past replies.", shot="ask", at="reveal", focus=(0.5, 0.45),
          sfx="ding"),
     dict(say="And the proof: with memory, drafts needed almost no changes. Without it, most of each reply was "
              "rewritten.", shot="report", at="reveal", focus=(0.5, 0.5), callout="84% rewritten  >  under 2%",
          sfx="impact"),
-    dict(say="Every project gets its own Hindsight bank, so one repo's answers never leak into another.",
+    dict(say="Every project gets its own Hindsight bank, so one repo's answers can never leak into another's.",
          shot="memory", at=2.5, focus=(0.85, 0.4), callout="one memory bank per repo"),
     dict(say="What surprised me: the hard part of agent memory isn't recall. It's trust.",
          shot="hero", at=4, focus=(0.32, 0.55), callout="it's trust", sfx="impact"),
     dict(say="Once I tagged every memory by who it came from, the public page could safely answer for me.",
          shot="finale", at=7, focus=(0.6, 0.4)),
-    dict(say="If people keep asking you the same thing, point Ember at your repo and let it remember for you.",
+    dict(say="If people keep asking you the same things, point Ember at your repo and let it remember for you.",
          shot="finale", at=4, focus=(0.6, 0.4)),
     dict(say="The code's on GitHub. Link below.", shot="hero", at=9, focus=(0.3, 0.45),
          callout="github.com/udbhav-metla/Ember"),
@@ -188,8 +188,11 @@ def transcribe(path) -> list[dict]:
     os.environ.pop("HF_TOKEN", None)  # the model is public: a stale login only gets in the way
     os.environ["HF_HUB_DISABLE_IMPLICIT_TOKEN"] = "1"
     from faster_whisper import WhisperModel
+    wav = WORK / "take16k.wav"  # decode with ffmpeg: phone MP3s can carry a header that hides most of the take
+    subprocess.run([FFMPEG, "-y", "-loglevel", "error", "-i", str(path), "-ac", "1", "-ar", "16000", str(wav)], check=True)
     segs, _ = WhisperModel("small.en", device="cpu", compute_type="int8").transcribe(
-        str(path), word_timestamps=True, vad_filter=True, initial_prompt="Ember, Hindsight, GitHub, Band, maintainers.")
+        str(wav), word_timestamps=True, condition_on_previous_text=False,
+        initial_prompt="Ember, Hindsight, GitHub, Band, maintainers.")  # the speech-detector filter dropped whole takes
     words = [{"w": w.word.strip(), "s": round(w.start, 2), "e": round(w.end, 2)} for s in segs for w in s.words]
     cache.write_text(json.dumps(words))
     return words
@@ -211,13 +214,18 @@ def align(words) -> list[tuple[int, int]]:
     for a, b, n in difflib.SequenceMatcher(None, script, heard, autojunk=False).get_matching_blocks():
         for k in range(n):
             to_heard[a + k] = b + k
-    starts = []
+    firsts, lasts = [], []
     for i in range(len(LINES)):
-        first = owner.index(i)
-        hit = next((j for j in range(first, len(script)) if owner[j] == i and j in to_heard), None)
-        if hit is None:
+        hits = [to_heard[j] for j in range(len(script)) if owner[j] == i and j in to_heard]
+        if not hits:
             raise SystemExit(f"Line {i + 1} wasn't found in the recording: \"{LINES[i]['say']}\"")
-        starts.append(max(to_heard[hit] - (hit - first), starts[-1] + 1 if starts else 0))
+        firsts.append(hits[0])
+        lasts.append(hits[-1])
+    # unmatched words between two lines (misheard, or said twice) go to whichever side of the longest pause they're on
+    starts = [0]
+    for i in range(1, len(LINES)):
+        lo, hi = lasts[i - 1] + 1, max(firsts[i], lasts[i - 1] + 1)
+        starts.append(max(range(lo, hi + 1), key=lambda k: (round(words[k]["s"] - words[k - 1]["e"], 2), k) if k < len(words) else (-1, k)))
     return list(zip(starts, starts[1:] + [len(words)]))
 
 
@@ -227,9 +235,17 @@ def split_take(path) -> tuple[list[np.ndarray], list[list[float]]]:
     raw = subprocess.run([FFMPEG, "-loglevel", "error", "-i", str(path), "-af", CLEAN, "-f", "s16le", "-ac", "1",
                           "-ar", str(SR), "-"], capture_output=True, check=True).stdout
     full = np.frombuffer(raw, np.int16).astype(np.float32) / 32768
+    win = int(0.03 * SR)
+    energy = np.sqrt(np.convolve(full ** 2, np.ones(win) / win, mode="same"))
+
+    def quiet(t, before, after):  # word timings can be off by a syllable: cut where the audio is quietest
+        a, b = int(max(0, t - before) * SR), int(min(len(full) / SR, t + after) * SR)
+        return (a + int(np.argmin(energy[a:b]))) / SR if b > a else t
+
     clips, times = [], []
     for a, b in align(words):
-        t0, t1 = words[a]["s"] - 0.08, words[b - 1]["e"] + 0.14
+        t0 = quiet(words[a]["s"], 0.35, 0.05) if a else max(0, words[a]["s"] - 0.1)
+        t1 = quiet(words[b - 1]["e"], 0.05, 0.35) if b < len(words) else words[b - 1]["e"] + 0.2
         clip = full[int(t0 * SR): int(t1 * SR)].copy()
         fade = int(0.02 * SR)
         clip[:fade] *= np.linspace(0, 1, fade)
@@ -338,25 +354,27 @@ def in_point(line, meta):
 def render_segment(i, line, start, dur, meta, new_scene):
     m = meta[line["shot"]]
     avail = m["duration"] - start
-    slow = min(1.5, max(1.0, dur / max(avail, 0.1)))  # stretch slightly when the footage is short, then hold
+    slow = 1.0  # never stretch footage: duplicated frames read as lag. Short footage holds its last frame.
     fx, fy = line["focus"]
     # punch-in: on the first click inside this segment, cut to 1.28x centred on the click
     clicks = [e for e in m["events"] if e["kind"] == "click" and start + 0.3 < e["t"] < start + dur / slow - 0.4]
-    z0, z1 = (1.0, 1.08) if i % 2 else (1.1, 1.2)  # alternate wide and tight framing between lines
-    base = f"({z0}+{z1 - z0}*t/{dur:.3f})"
-    whip = "(1+0.14*max(0,1-t/0.22))" if new_scene else "1"
-    zexpr, xexpr, yexpr = f"{base}*{whip}", f"(in_w-1920)*{fx}", f"(in_h-1080)*{fy}"
+    # steady framing per line (a slow continuous zoom wobbles a pixel every frame); moves are short and eased
+    base = 1.0 if i % 2 else 1.12
+    ease = lambda a, d: f"(1-pow(1-min(1,max(0,(t-{a:.3f})/{d})),3))"  # ease-out cubic, 0 -> 1
+    zexpr = f"({base}+0.16*(1-{ease(0, 0.35)}))" if new_scene else f"{base}"
+    xexpr, yexpr = f"{fx}", f"{fy}"
     if clicks:
         c = clicks[0]
-        tc = (c["t"] - start) * slow
-        px, py = c["x"] / 1920, c["y"] / 1080
-        zexpr = f"if(gte(t,{tc:.3f}),1.32,{zexpr})"
-        xexpr = f"if(gte(t,{tc:.3f}),(in_w-1920)*{px:.3f},{xexpr})"
-        yexpr = f"if(gte(t,{tc:.3f}),(in_h-1080)*{py:.3f},{yexpr})"
+        tc = (c["t"] - start) * slow - 0.1
+        px, py, e = c["x"] / 1920, c["y"] / 1080, ease(tc, 0.3)
+        zexpr = f"({zexpr}+({1.3 - base:.3f})*{e})"
+        xexpr, yexpr = f"({fx}+({px - fx:.3f})*{e})", f"({fy}+({py - fy:.3f})*{e})"
+    xexpr, yexpr = f"(in_w-1920)*{xexpr}", f"(in_h-1080)*{yexpr}"
     vf = (f"trim=start={start:.3f},setpts=(PTS-STARTPTS)*{slow:.3f},tpad=stop_mode=clone:stop_duration={dur + 1:.2f},"
           f"trim=duration={dur:.3f},fps=30,"
-          f"scale=w='trunc(1920*{zexpr}/2)*2':h=-2:eval=frame:flags=bicubic,"
-          f"crop=1920:1080:x='max(0,min(in_w-1920,{xexpr}))':y='max(0,min(in_h-1080,{yexpr}))',setsar=1,format=yuv420p")
+          f"scale=w='trunc(1920*{zexpr}/2)*2':h=-2:eval=frame:flags=lanczos,"
+          f"crop=1920:1080:x='max(0,min(in_w-1920,{xexpr}))':y='max(0,min(in_h-1080,{yexpr}))',setsar=1,"
+          f"vignette=angle=PI/7,eq=contrast=1.04:saturation=1.06,format=yuv420p")
     out = WORK / f"seg{i:02d}.mp4"
     subprocess.run([FFMPEG, "-y", "-loglevel", "error", "-i", str(m["path"]), "-vf", vf, "-an",
                     "-c:v", "libx264", "-preset", "medium", "-crf", "17", str(out)], check=True)
@@ -401,15 +419,16 @@ WrapStyle: 0
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Cap,Segoe UI Black,84,{WHITE},{WHITE},&H00000000&,&H96000000&,0,0,0,0,100,100,0,0,1,7,3,2,120,120,96,1
-Style: Callout,Segoe UI Black,92,{NAVY},{NAVY},{ORANGE},&H00000000&,0,0,0,0,100,100,0,0,3,22,0,8,120,120,110,1
-Style: Bad,Segoe UI Black,92,{WHITE},{WHITE},{RED},&H00000000&,0,0,0,0,100,100,0,0,3,22,0,8,120,120,110,1
-Style: Sticker,Segoe UI Black,54,&H00101010&,&H00101010&,{WHITE},&H00000000&,0,0,0,0,100,100,0,0,3,16,0,8,120,120,70,1
+Style: Cap,Bahnschrift,78,{WHITE},{WHITE},&H50000000&,&H78000000&,-1,0,0,0,100,100,0.5,0,1,2.5,4,2,160,160,100,1
+Style: Callout,Bahnschrift,80,{NAVY},{NAVY},{ORANGE},&H00000000&,-1,0,0,0,100,100,0.5,0,3,20,0,8,160,160,104,1
+Style: Bad,Bahnschrift,80,{WHITE},{WHITE},{RED},&H00000000&,-1,0,0,0,100,100,0.5,0,3,20,0,8,160,160,104,1
+Style: Sticker,Bahnschrift,50,&H00101010&,&H00101010&,{WHITE},&H00000000&,-1,0,0,0,100,100,0.3,0,3,14,0,8,160,160,72,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
-    pop = "{\\fscx40\\fscy40\\t(0,90,\\fscx108\\fscy108)\\t(90,160,\\fscx100\\fscy100)}"
+    # a soft rise, not a bounce; a blurred dark halo keeps words readable over busy code
+    pop = "{\\fad(70,0)\\bord7\\3c&H000000&\\3a&H70&\\blur7\\fscx86\\fscy86\\t(0,140,0.5,\\fscx100\\fscy100)}"
     ev, pops = [], []
     for (line, t0, dur, voice_dur), heard in zip(timeline, word_times):
         groups = chunks(line["say"])
@@ -428,12 +447,12 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             ct = t0 + min(0.6, dur * 0.2)
             style = "Bad" if line.get("bad") else "Callout"
             ev.append(f"Dialogue: 2,{ass_time(ct)},{ass_time(t0 + dur - 0.05)},{style},,0,0,0,,"
-                      "{\\fad(0,120)\\frz-2\\fscx0\\fscy0\\t(0,130,\\fscx112\\fscy112)\\t(130,220,\\fscx100\\fscy100)}"
+                      "{\\fad(90,140)\\frz-1.5\\fscx70\\fscy70\\t(0,200,0.4,\\fscx100\\fscy100)}"
                       + line["callout"])
             pops.append(ct)
         if line.get("sticker"):
             ev.append(f"Dialogue: 2,{ass_time(t0 + 0.2)},{ass_time(t0 + dur)},Sticker,,0,0,0,,"
-                      "{\\frz2\\fscx0\\fscy0\\t(0,140,\\fscx110\\fscy110)\\t(140,230,\\fscx100\\fscy100)}"
+                      "{\\fad(90,140)\\frz1.5\\fscx70\\fscy70\\t(0,200,0.4,\\fscx100\\fscy100)}"
                       + line["sticker"])
             pops.append(t0 + 0.2)
     return head + "\n".join(ev) + "\n", pops
@@ -519,7 +538,7 @@ def main():
     ass_path = (WORK / "captions.ass").as_posix().replace(":", r"\:")
     subprocess.run([FFMPEG, "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", str(WORK / "list.txt"),
                     "-i", str(WORK / "mix.wav"),
-                    "-vf", f"drawbox=x=0:y=0:w='iw*t/{total:.2f}':h=10:color=0xFFA050@0.95:t=fill,ass='{ass_path}'",
+                    "-vf", f"drawbox=x=0:y=0:w='iw*t/{total:.2f}':h=6:color=0xFFA050@0.9:t=fill,ass='{ass_path}':fontsdir='C\\:/Windows/Fonts'",
                     "-map", "0:v", "-map", "1:a", "-c:v", "libx264", "-preset", "slow", "-crf", "18",
                     "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart",
                     "-t", f"{total:.2f}", str(final)], check=True)

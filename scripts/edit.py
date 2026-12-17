@@ -1,6 +1,7 @@
 """Cuts the demo video to the narration: one voice clip per line, footage from docs/video/shots.
 
-    .venv\\Scripts\\python scripts\\edit.py --voice-dir path\\to\\recordings   # your 17 clips, in name order
+    .venv\\Scripts\\python scripts\\edit.py --voice take.mp3                   # one recording of every line, in order
+    .venv\\Scripts\\python scripts\\edit.py --voice-dir path\\to\\recordings   # or one clip per line, in name order
     .venv\\Scripts\\python scripts\\edit.py --preview                         # Windows' built-in voice, for timing
 
 Writes docs/video/ember-final.mp4 (1920x1080, 30 fps): short-form editing, so jump cuts with a whip zoom and a
@@ -8,7 +9,9 @@ whoosh on every scene change, punch-ins on clicks, captions that pop in a few wo
 pops, clicks and typing ticks, and a progress bar. Sound effects are synthesized here (no downloads).
 """
 import argparse
+import difflib
 import json
+import os
 import re
 import subprocess
 import wave
@@ -38,7 +41,7 @@ LINES = [
     dict(say="Maintainers answer the same question every week, across GitHub, YouTube and forums.",
          shot="chapters", at=0, focus=(0.6, 0.4), callout="same question. every. week."),
     dict(say="Without memory, an AI draft is generic.", shot="inbox", at=0.2, focus=(0.2, 0.4)),
-    dict(say="Here's the draft without memory: long, a greeting, a sign-off, no real fix. I'd rewrite most of it.",
+    dict(say="Here's the draft without memory: long, a greeting, a sign-off, no real fix. I would rewrite most of it.",
          shot="compare", at=0.4, focus=(0.35, 0.5), callout="397 words of filler", bad=True),
     dict(say="Now with memory. Before writing, Ember recalls related answers from Hindsight.",
          shot="draft", at=0, focus=(0.55, 0.45), callout="139 words. straight to the fix"),
@@ -50,23 +53,23 @@ LINES = [
              "kept private.", shot="answer", at=0, focus=(0.6, 0.6), callout="public reply + private question"),
     dict(say="Then it learns a lesson from my edit, and the voice model updates.",
          shot="memory", at=1.2, focus=(0.85, 0.45)),
-    dict(say="Questions that ask the same thing get grouped. Answer one, and Ember drafts the rest from your answer.",
+    dict(say="Questions that ask the same thing get grouped. Answer one, and Ember drafts the rest from your answers.",
          shot="repeats", at=0, focus=(0.3, 0.4), callout="answer once. resolve the repeats."),
     dict(say="And my team gets a digest in our Band room. Counts only. A stranger's text never goes there.",
-         shot="band", at=0, focus=(0.5, 0.45), callout="Band digest"),
+         shot="band", at="reveal", focus=(0.5, 0.4), callout="Band digest"),
     dict(say="This is the public page. It only recalls approved answers.", shot="ask", at=0.2, focus=(0.5, 0.3)),
     dict(say="Here's the answer, built from my past replies.", shot="ask", at="reveal", focus=(0.5, 0.45),
          sfx="ding"),
     dict(say="And the proof: with memory, drafts needed almost no changes. Without it, most of each reply was "
              "rewritten.", shot="report", at="reveal", focus=(0.5, 0.5), callout="84% rewritten  >  under 2%",
          sfx="impact"),
-    dict(say="Every project gets its own Hindsight bank, so one repo's answers never leak into another's.",
+    dict(say="Every project gets its own Hindsight bank, so one repo's answers never leak into another.",
          shot="memory", at=2.5, focus=(0.85, 0.4), callout="one memory bank per repo"),
     dict(say="What surprised me: the hard part of agent memory isn't recall. It's trust.",
          shot="hero", at=4, focus=(0.32, 0.55), callout="it's trust", sfx="impact"),
     dict(say="Once I tagged every memory by who it came from, the public page could safely answer for me.",
          shot="finale", at=7, focus=(0.6, 0.4)),
-    dict(say="If people keep asking you the same things, point Ember at your repo and let it remember for you.",
+    dict(say="If people keep asking you the same thing, point Ember at your repo and let it remember for you.",
          shot="finale", at=4, focus=(0.6, 0.4)),
     dict(say="The code's on GitHub. Link below.", shot="hero", at=9, focus=(0.3, 0.45),
          callout="github.com/udbhav-metla/Ember"),
@@ -172,6 +175,109 @@ def tts_preview(n: int) -> list[Path]:
                       "$s.Rate = 1\n" + lines + "\n$s.Dispose()\n", encoding="utf-8")
     subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script)], check=True)
     return [out / f"{i:02d}.wav" for i in range(1, n + 1)]
+
+
+CLEAN = "highpass=f=80,afftdn=nr=18:nf=-38:tn=1,agate=threshold=0.02:ratio=3:attack=5:release=180,lowpass=f=13000"
+
+
+def transcribe(path) -> list[dict]:
+    """Word timings for a whole take, on this machine (faster-whisper); cached next to the work files."""
+    cache = WORK / f"words-{Path(path).stem}.json"
+    if cache.exists():
+        return json.loads(cache.read_text())
+    os.environ.pop("HF_TOKEN", None)  # the model is public: a stale login only gets in the way
+    os.environ["HF_HUB_DISABLE_IMPLICIT_TOKEN"] = "1"
+    from faster_whisper import WhisperModel
+    segs, _ = WhisperModel("small.en", device="cpu", compute_type="int8").transcribe(
+        str(path), word_timestamps=True, vad_filter=True, initial_prompt="Ember, Hindsight, GitHub, Band, maintainers.")
+    words = [{"w": w.word.strip(), "s": round(w.start, 2), "e": round(w.end, 2)} for s in segs for w in s.words]
+    cache.write_text(json.dumps(words))
+    return words
+
+
+def norm_words(text):
+    return [re.sub(r"[^a-z0-9]", "", w.lower()) for w in text.split()]
+
+
+def align(words) -> list[tuple[int, int]]:
+    """Which transcript words belong to each script line: match the two word streams, then each line starts at
+    its first matched word (moved back by any unmatched words before it)."""
+    script, owner = [], []
+    for i, l in enumerate(LINES):
+        script += norm_words(l["say"])
+        owner += [i] * len(norm_words(l["say"]))
+    heard = [re.sub(r"[^a-z0-9]", "", w["w"].lower()) for w in words]
+    to_heard = {}
+    for a, b, n in difflib.SequenceMatcher(None, script, heard, autojunk=False).get_matching_blocks():
+        for k in range(n):
+            to_heard[a + k] = b + k
+    starts = []
+    for i in range(len(LINES)):
+        first = owner.index(i)
+        hit = next((j for j in range(first, len(script)) if owner[j] == i and j in to_heard), None)
+        if hit is None:
+            raise SystemExit(f"Line {i + 1} wasn't found in the recording: \"{LINES[i]['say']}\"")
+        starts.append(max(to_heard[hit] - (hit - first), starts[-1] + 1 if starts else 0))
+    return list(zip(starts, starts[1:] + [len(words)]))
+
+
+def split_take(path) -> tuple[list[np.ndarray], list[list[float]]]:
+    """One recording of the whole script -> a cleaned clip per line, plus each line's word start times."""
+    words = transcribe(path)
+    raw = subprocess.run([FFMPEG, "-loglevel", "error", "-i", str(path), "-af", CLEAN, "-f", "s16le", "-ac", "1",
+                          "-ar", str(SR), "-"], capture_output=True, check=True).stdout
+    full = np.frombuffer(raw, np.int16).astype(np.float32) / 32768
+    clips, times = [], []
+    for a, b in align(words):
+        t0, t1 = words[a]["s"] - 0.08, words[b - 1]["e"] + 0.14
+        clip = full[int(t0 * SR): int(t1 * SR)].copy()
+        fade = int(0.02 * SR)
+        clip[:fade] *= np.linspace(0, 1, fade)
+        clip[-fade:] *= np.linspace(1, 0, fade)
+        clips.append(level(clip))
+        times.append([w["s"] - t0 for w in words[a:b]])
+    return clips, times
+
+
+# ---------- music, synthesized ----------
+def music(total, voice_env) -> np.ndarray:
+    """A soft lo-fi bed: warm chords, a quiet arpeggio and a muted kick at 84 bpm, ducked under the voice."""
+    n = int(total * SR)
+    t = np.arange(n) / SR
+    beat = 60 / 84
+    bar = beat * 4
+    chords = [(57, 60, 64, 67), (53, 57, 60, 64), (48, 52, 55, 59), (55, 59, 62, 66)]  # Am7 Fmaj7 Cmaj7 G
+    hz = lambda m: 440 * 2 ** ((m - 69) / 12)
+    out = np.zeros(n, np.float32)
+    for k in range(int(total / bar) + 1):
+        notes, s = chords[k % 4], int(k * bar * SR)
+        seg = np.arange(min(int(bar * SR) + int(0.6 * SR), n - s)) / SR
+        if not len(seg):
+            break
+        shape = np.minimum(1, seg / 0.5) * np.exp(-seg / (bar * 1.2))
+        pad = sum(np.sin(2 * np.pi * hz(m) * seg) + 0.3 * np.sin(2 * np.pi * hz(m) * 2.003 * seg) for m in notes)
+        pad += 0.8 * np.sin(2 * np.pi * hz(notes[0] - 12) * seg)
+        out[s:s + len(seg)] += (pad * shape * 0.05).astype(np.float32)
+        for j in range(8):  # eighth-note arpeggio
+            a = int(s + j * beat / 2 * SR)
+            m = notes[[0, 2, 1, 3, 2, 1, 3, 2][j]] + 12
+            ln = min(int(0.4 * SR), n - a)
+            if ln <= 0:
+                continue
+            tt = np.arange(ln) / SR
+            out[a:a + ln] += (np.sin(2 * np.pi * hz(m) * tt) * env(ln, 0.004, 0.12) * 0.035).astype(np.float32)
+        for j in range(4):  # muted kick on every beat
+            a = int(s + j * beat * SR)
+            ln = min(int(0.25 * SR), n - a)
+            if ln <= 0:
+                continue
+            tt = np.arange(ln) / SR
+            out[a:a + ln] += (np.sin(2 * np.pi * np.cumsum(55 + 60 * np.exp(-tt * 30)) / SR)
+                              * env(ln, 0.002, 0.07) * 0.09).astype(np.float32)
+    out = lowpass(out, 6)  # soften the top
+    duck = 1 - 0.55 * np.clip(voice_env[:n] / 0.05, 0, 1)  # dip under the voice
+    fade = np.minimum(1, np.minimum(t / 1.5, (total - t) / 2.5))
+    return out * duck * fade * 0.9
 
 
 # ---------- picture ----------
@@ -286,7 +392,7 @@ def caption_text(words):
     return " ".join(parts)
 
 
-def build_ass(timeline):
+def build_ass(timeline, word_times):
     head = f"""[Script Info]
 ScriptType: v4.00+
 PlayResX: 1920
@@ -305,14 +411,19 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
     pop = "{\\fscx40\\fscy40\\t(0,90,\\fscx108\\fscy108)\\t(90,160,\\fscx100\\fscy100)}"
     ev, pops = [], []
-    for line, t0, dur, voice_dur in timeline:
+    for (line, t0, dur, voice_dur), heard in zip(timeline, word_times):
         groups = chunks(line["say"])
-        weights = [sum(len(w) for w in g) + 4 for g in groups]
-        t = t0 + 0.04
-        for g, w in zip(groups, weights):
-            d = voice_dur * w / sum(weights)
-            ev.append(f"Dialogue: 1,{ass_time(t)},{ass_time(t + d)},Cap,,0,0,0,,{pop}{caption_text(g)}")
-            t += d
+        if heard:  # each chunk appears when its first word is spoken (script and transcript counts can differ)
+            n, k, starts = len(line["say"].split()), 0, []
+            for g in groups:
+                starts.append(t0 + heard[min(len(heard) - 1, round(k * len(heard) / n))])
+                k += len(g)
+        else:
+            weights = [sum(len(w) for w in g) + 4 for g in groups]
+            starts = list(t0 + 0.04 + np.cumsum([0] + weights[:-1]) * voice_dur / sum(weights))
+        ends = starts[1:] + [t0 + voice_dur]
+        for g, a, b in zip(groups, starts, ends):
+            ev.append(f"Dialogue: 1,{ass_time(a)},{ass_time(max(b, a + 0.2))},Cap,,0,0,0,,{pop}{caption_text(g)}")
         if line.get("callout"):
             ct = t0 + min(0.6, dur * 0.2)
             style = "Bad" if line.get("bad") else "Callout"
@@ -340,11 +451,15 @@ def write_wav(path, x):
 
 def main():
     ap = argparse.ArgumentParser()
+    ap.add_argument("--voice", help="one recording of the whole script, read in order")
     ap.add_argument("--voice-dir", help="folder with one recording per line, sorted by file name")
     ap.add_argument("--preview", action="store_true", help="use Windows' built-in voice instead")
     a = ap.parse_args()
     WORK.mkdir(parents=True, exist_ok=True)
-    if a.voice_dir:
+    word_times = [None] * len(LINES)
+    if a.voice:
+        voices, word_times = split_take(a.voice)
+    elif a.voice_dir:
         files = sorted((p for p in Path(a.voice_dir).iterdir() if p.suffix.lower() in
                         (".wav", ".mp3", ".m4a", ".aac", ".ogg", ".opus", ".flac", ".webm", ".mp4")),
                        key=lambda p: [int(s) if s.isdigit() else s.lower() for s in re.split(r"(\d+)", p.name)])
@@ -352,7 +467,8 @@ def main():
             raise SystemExit(f"Found {len(files)} recordings, expected {len(LINES)} (one per line).")
     else:
         files = tts_preview(len(LINES))
-    voices = [level(trim_silence(read_audio(f))) for f in files]
+    if not a.voice:
+        voices = [level(trim_silence(read_audio(f))) for f in files]
 
     meta = shot_meta()
     timeline, segs, t, prev_shot = [], [], 0.0, None
@@ -375,7 +491,7 @@ def main():
         print(f"{i + 1:2d}  {timeline[-1][1]:6.2f}s  {dur:5.2f}s  {line['shot']}", flush=True)
     total = t
 
-    ass, pops = build_ass(timeline)
+    ass, pops = build_ass(timeline, word_times)
     (WORK / "captions.ass").write_text(ass, encoding="utf-8")
     sfx_at += [(p, "pop") for p in pops]
 
@@ -383,6 +499,9 @@ def main():
     for (line, t0, dur, vd), v in zip(timeline, voices):
         s = int(t0 * SR)
         mix[s:s + len(v)] += v
+    win = int(0.05 * SR)
+    voice_env = np.sqrt(np.convolve(mix ** 2, np.ones(win) / win, mode="same"))
+    mix[: int(total * SR)] += music(total, voice_env)
     ticks = 0
     for st, name in sfx_at:
         clip = SFX[name][ticks % len(SFX[name])] if name == "tick" else SFX[name]

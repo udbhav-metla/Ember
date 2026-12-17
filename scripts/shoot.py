@@ -251,11 +251,11 @@ def repeats(s):
 def band(s):
     s.wait(0.6)
     s.click("#band-btn")
-    s.page.wait_for_selector(".band-preview")
+    s.page.wait_for_selector(".band-preview", timeout=60000)  # the Band CLI check takes a few seconds
     s.mark("reveal")
     s.wait(0.6)
     s.hover(".band-preview", 35)
-    s.wait(4)
+    s.wait(8)
 
 
 SHOTS = {

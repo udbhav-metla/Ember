@@ -138,12 +138,15 @@ def login_page():
 
 @app.post("/api/login")
 def login(body: LoginIn, request: Request):
-    # per visitor, and for the whole site in case addresses are spoofed (the key itself is far too long to guess)
-    if _limited(_logins, _visitor_ip(request), 10, 50, 600):
-        raise HTTPException(429, "Too many tries. Wait ten minutes.")
     if not config.ADMIN_KEY:
         raise HTTPException(400, "No maintainer key is set on this server. Set EMBER_ADMIN_KEY, or open it on this machine.")
+    # the right key always works, so nobody can lock the maintainer out; wrong guesses are slowed per network
+    # (the key is far too long to guess, so this only stops noisy scripts)
     if not hmac.compare_digest(body.key, config.ADMIN_KEY):
+        net = _network(_visitor_ip(request))
+        if _over(_logins[net], 10, 600):
+            raise HTTPException(429, "Too many wrong tries. Wait ten minutes.")
+        _logins[net].append(time.time())
         raise HTTPException(401, "That key doesn't match.")
     res = JSONResponse({"ok": True})
     res.set_cookie(COOKIE, _token(config.ADMIN_KEY), httponly=True, samesite="strict",
@@ -308,27 +311,43 @@ async def import_docs(project_repo: str | None = None):
 
 # ---------- public Ask page ----------
 _asks: dict[str, deque] = defaultdict(deque)
-ASK_LIMIT, ASK_SITE_LIMIT, ASK_WINDOW = 8, 200, 600  # per visitor, and for everyone, per 10 minutes
+ASK_LIMIT, ASK_WINDOW = 8, 600  # questions per visitor network per 10 minutes
+MODEL_BUDGET = 200              # public questions per 10 minutes that may use the models, for everyone together
+# shortcut: in-memory per-process limits; move to a shared store if Ember runs on several servers
 
 
-def _limited(buckets: dict, ip: str, per_ip: int, site_wide: int, window: float) -> bool:
-    """Counts this request against the visitor and against the whole site. The site-wide cap holds even if
-    someone fakes a new address on every request, so it also bounds what strangers can spend on the models."""
-    # shortcut: in-memory per-process limits; move to a shared store if Ember runs on several servers
+def _over(q: deque, cap: int, window: float) -> bool:
     now = time.time()
-    checks = ((buckets[ip], per_ip), (buckets["*site*"], site_wide))
-    for q, _ in checks:
-        while q and now - q[0] > window:
-            q.popleft()
-    if any(len(q) >= cap for q, cap in checks):
-        return True
-    for q, _ in checks:
-        q.append(now)
-    return False
+    while q and now - q[0] > window:
+        q.popleft()
+    return len(q) >= cap
+
+
+def _network(ip: str) -> str:
+    """Visitors are counted by network (/24 for IPv4, /64 for IPv6): new addresses from one network don't help."""
+    try:
+        addr = ipaddress.ip_address(ip)
+    except ValueError:
+        return ip
+    return str(ipaddress.ip_network(f"{addr}/{24 if addr.version == 4 else 64}", strict=False))
 
 
 def _rate_limited(ip: str) -> bool:
-    return _limited(_asks, ip, ASK_LIMIT, ASK_SITE_LIMIT, ASK_WINDOW)
+    q = _asks[_network(ip)]
+    if _over(q, ASK_LIMIT, ASK_WINDOW):
+        return True
+    q.append(time.time())
+    return False
+
+
+def _model_budget_left() -> bool:
+    """Bounds what strangers can spend on the models. When it runs out, questions still reach the maintainers;
+    they just skip the instant answer, so no one is locked out."""
+    q = _asks["*models*"]
+    if _over(q, MODEL_BUDGET, ASK_WINDOW):
+        return False
+    q.append(time.time())
+    return True
 
 
 def _visitor_ip(request: Request) -> str:
@@ -356,7 +375,7 @@ async def ask(body: AskIn, request: Request):
     if _rate_limited(_visitor_ip(request)):
         raise HTTPException(429, "That's a lot of questions at once. Try again in a few minutes.")
     try:
-        out = await agent.ask(p, body.question, body.escalate)
+        out = await agent.ask(p, body.question, body.escalate or not _model_budget_left())
         if out.get("new") and band.enabled():  # tell the team where they already work
             _background(band.notify_queued(p["repo"]))
         return out

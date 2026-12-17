@@ -81,8 +81,9 @@ def test_render_address_is_trusted_and_locks_the_inbox(monkeypatch):
     assert not main._is_maintainer(req)  # behind a host's proxy, looking local proves nothing
 
 
-def test_only_the_last_forwarded_address_counts_on_render(monkeypatch):
+def test_on_render_the_visitor_is_cloudflares_header_not_a_forgeable_one(monkeypatch):
     from app import main
     monkeypatch.setenv("RENDER", "true")
-    req = type("R", (), {"headers": {"x-forwarded-for": "6.6.6.6, 203.0.113.9"}, "client": None})()
+    req = type("R", (), {"headers": {"x-forwarded-for": "6.6.6.6, 10.0.0.1", "cf-connecting-ip": "203.0.113.9"},
+                         "client": None})()
     assert main._visitor_ip(req) == "203.0.113.9"

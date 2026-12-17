@@ -132,6 +132,12 @@ def test_digest_labels_cannot_ping_or_link():
     assert "@" not in text and "https://" not in text
 
 
-def test_fact_check_ignores_typographic_dashes():
-    checks = agent.fact_check("Run `ollama\u2011serve --host 0.0.0.0`", ["run ollama-serve --host 0.0.0.0"])
-    assert all(c["ok"] for c in checks)
+def test_commands_are_made_ascii_before_checking():
+    reply = agent.ascii_code("Run `ollama\u2011serve --host 0.0.0.0` \u2014 then wait")
+    assert reply == "Run `ollama-serve --host 0.0.0.0` \u2014 then wait"  # prose keeps its dash
+    assert all(c["ok"] for c in agent.fact_check(reply, ["run ollama-serve --host 0.0.0.0"]))
+
+
+def test_only_placeholder_hosts_skip_the_link_check():
+    checks = agent.fact_check("Try http://<your-host>:11434 or http://evil.example/<x>", ["nothing"])
+    assert [c["text"] for c in checks] == ["http://evil.example/<x"]

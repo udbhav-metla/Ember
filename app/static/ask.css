@@ -27,6 +27,8 @@
 .result summary { cursor: pointer; width: fit-content; }
 .result summary:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
 .result details ul { margin: var(--space-xs) 0 0; padding-left: 1.2em; display: grid; gap: var(--space-xs); }
+.result ul.related { margin: var(--space-s, 12px) 0 var(--space-m, 20px); padding-left: 1.2em; display: grid; gap: var(--space-xs); }
+.result ul.related small { color: var(--color-ink-2); }
 .result .btn { justify-self: start; }
 
 .md { font-size: var(--text-md); line-height: 1.6; }

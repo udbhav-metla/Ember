@@ -244,10 +244,24 @@ async def sync(p: dict) -> dict:
     return {"added": db.upsert_items(p["repo"], items), "sources": report}
 
 
+def _related(facts: list[dict]) -> dict:
+    """Approved notes near the question, for the visitor to read; the part after " | " is Hindsight's context."""
+    seen, out = set(), []
+    for f in facts:
+        text = f["text"].split(" | ")[0].strip()
+        if text and text.lower() not in seen:
+            seen.add(text.lower())
+            out.append({"text": text, "when": f["when"]})
+    return {"answered": False, "queued": False, "related": out[:6]}
+
+
 async def ask(p: dict, question: str, escalate: bool = False, may_queue=lambda: True) -> dict:
-    """Answers from approved memory when it clearly can; otherwise queues the question in the maintainer's inbox."""
+    """Answers from approved memory when it clearly can. Otherwise shows what the maintainers have said that's
+    related, and queues the question only when the visitor sends it on (escalate) or nothing related exists."""
     question = _fenced(question).strip()
     facts = [] if escalate else await memory.recall(p["bank"], question, max_tokens=1500, tags=memory.PUBLIC_TAGS)
+    if facts and len(question.split()) <= 3:  # a search, not a question: list what matches, no model needed
+        return _related(facts)
     if facts:
         numbered = "\n".join(f"{n}. {f['text']}" for n, f in enumerate(facts, 1))
         prompt = f"<visitor_question>\n{question}\n</visitor_question>\n\nMAINTAINER-APPROVED NOTES\n{numbered}"
@@ -270,6 +284,7 @@ async def ask(p: dict, question: str, escalate: bool = False, may_queue=lambda: 
             used = {int(n) for n in data.get("used", []) if str(n).isdigit()}
             return {"answered": True, "answer": text,
                     "sources": [{"text": f["text"], "when": f["when"]} for n, f in enumerate(facts, 1) if n in used]}
+        return _related(facts)
     if not may_queue():  # the inbox is taking too many new questions: say so instead of queueing
         return {"answered": False, "queued": False, "busy": True}
     now = datetime.now(timezone.utc).isoformat(timespec="seconds")

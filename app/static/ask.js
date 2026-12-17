@@ -39,6 +39,12 @@ async function ask(question, escalate = false) {
         <div class="md">${md(out.answer)}</div>${sources}
         <button class="btn" type="button" id="escalate">${icon("inbox")}Didn't help? Send it to the maintainers</button>`);
       $("#escalate").onclick = () => ask(lastQuestion, true);
+    } else if (out.related) {
+      show(`<div class="result-head">${icon("idea")}<h2>What the maintainers have said about this</h2></div>
+        <p class="note">No single past answer covers it exactly, so here's everything related they've approved.</p>
+        <ul class="related">${out.related.map((r) => `<li>${esc(r.text)}${r.when ? ` <small>(${esc(r.when)})</small>` : ""}</li>`).join("")}</ul>
+        <button class="btn" type="button" id="escalate">${icon("inbox")}Still stuck? Send it to the maintainers</button>`);
+      $("#escalate").onclick = () => ask(lastQuestion, true);
     } else if (out.off_topic) {
       show(`<div class="result-head">${icon("question")}<h2>That isn't about this project</h2></div>
         <p class="note">Ask something about using or building it, and Ember will check the maintainers' past answers.</p>`, true);

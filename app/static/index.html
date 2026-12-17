@@ -5,31 +5,37 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ember</title>
 <meta name="description" content="The maintainer inbox that learns your voice">
-<meta name="theme-color" content="#0e1630">
+<meta name="theme-color" content="#1d3461">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='8' fill='%23F5B86B'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,600&family=Geist:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Architects+Daughter&family=Recursive:wght,CASL,MONO@300..800,0..1,0..1&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/static/app.css">
-<script type="importmap">{"imports": {"three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"}}</script>
 </head>
 <body>
-<canvas id="scene" aria-hidden="true"></canvas>
+<svg width="0" height="0" aria-hidden="true" style="position:absolute">
+  <filter id="rough"><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="4"/><feDisplacementMap in="SourceGraphic" scale="3"/></filter>
+</svg>
 
 <div class="shell" data-panel="inbox">
   <header class="topbar">
     <div class="brand">
-      <span class="dot" aria-hidden="true"></span>
+      <a class="brand-mark" href="/" aria-label="Ember home"><i data-icon="idea"></i></a>
       <h1>Ember</h1>
-      <a class="repo" id="repo-link" href="#" target="_blank" rel="noopener">ollama/ollama</a>
+      <label class="sr-only" for="project">Project</label>
+      <select id="project" class="select project-select"></select>
     </div>
     <div class="top-actions">
+      <a class="btn quiet" id="public-link" href="#" target="_blank" rel="noopener" title="Open the public Ask page">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M11 4h5v5M16 4l-7 7M14 12v4H4V6h4"/></svg>
+        <span>Public page</span>
+      </a>
       <button class="btn quiet" id="sync-btn" type="button" title="Fetch new questions">
         <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M16 10a6 6 0 1 1-1.76-4.24M16 3.5V6.5h-3"/></svg>
         <span>Refresh</span>
       </button>
       <button class="btn memory-btn" id="memory-btn" type="button" aria-expanded="false" aria-controls="panel-memory">
-        <span class="dot" aria-hidden="true"></span>
+        <i data-icon="idea"></i>
         <span id="memory-count">Memory</span>
       </button>
     </div>
@@ -54,6 +60,7 @@
         <option value="github">GitHub</option>
         <option value="youtube">YouTube</option>
         <option value="forum">Forums</option>
+        <option value="ask">Public page</option>
       </select>
     </div>
     <ul class="item-list" id="item-list" role="listbox" aria-label="Questions"></ul>
@@ -68,9 +75,9 @@
           <span class="tick" aria-hidden="true"></span>
           <div>
             <b>Give it the basics</b>
-            <span>Import the Ollama FAQ so drafts start from real fixes</span>
+            <span id="docs-hint">Import the project's docs so drafts start from real fixes</span>
           </div>
-          <button class="btn" id="faq-btn" type="button">Import FAQ</button>
+          <button class="btn" id="faq-btn" type="button">Import docs</button>
         </li>
         <li data-step="draft">
           <span class="tick" aria-hidden="true"></span>
@@ -123,6 +130,19 @@
     <div class="dialog-actions">
       <button class="btn quiet" value="cancel" formnovalidate>Cancel</button>
       <button class="btn primary" value="save" id="teach-save">Save to memory</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="project-dialog" class="dialog">
+  <form method="dialog" id="project-form">
+    <h2>Add a project</h2>
+    <p>Any public GitHub repo. Ember fetches its questions and starts a separate memory for it</p>
+    <label for="project-repo" class="sr-only">GitHub repo</label>
+    <input id="project-repo" class="input" placeholder="fastapi/fastapi" required pattern="\S+/\S+" autocomplete="off">
+    <div class="dialog-actions">
+      <button class="btn quiet" value="cancel" formnovalidate>Cancel</button>
+      <button class="btn primary" value="save" id="project-save">Add project</button>
     </div>
   </form>
 </dialog>

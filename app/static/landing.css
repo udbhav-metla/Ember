@@ -1,0 +1,112 @@
+/* Hallmark · shape: drafting-sheet walkthrough · genre: playful · theme: custom · job: try · idea: "one ember on a blueprint, fed by every answer, so the next asker is answered" · vibe: "white ink on a blueprint, one warm ember"
+ * paper: oklch(33% 0.085 258) · accent: oklch(77% 0.155 52) · display: Architects Daughter · body: Recursive casual · hero: line-boiled 3D desk and ember behind a four-word head · nav: edge-aligned wordmark, two links, one action · footer: two lines, the promise and the credits · imagery: the product drawn in line 3D, no photographs · signature: the ember swallowing the pile of repeated questions
+ * axes: mid/hand-script/warm · posture: blueprint · contrast: pass · fold: pass · v2.0.0 */
+/* Hallmark · pre-emit critique: P4 H4 E4 S4 R3 V4 · weakest: R, the five chapters share one composition; the 3D scene changes under each so the screens differ */
+/* waive 47c: the user asked for the whole site to feel hand-drawn; the drafting grid and wobbly ink are that request, kept to one family */
+@import url("./site/tokens.css");
+@import url("./site/base.css");
+
+:root { --font-body-casual: "CASL" 0.6; --nav-h: 72px; }
+body {
+  font-variation-settings: var(--font-body-casual);
+  font-size: 1.0625rem;
+  /* the drafting sheet: a faint 24px grid, the only texture on the page */
+  background:
+    linear-gradient(var(--color-grid) 1px, transparent 1px) 0 0 / 24px 24px,
+    linear-gradient(90deg, var(--color-grid) 1px, transparent 1px) 0 0 / 24px 24px,
+    var(--color-paper);
+}
+#walk { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 0; pointer-events: none; }
+main, .nav, .foot { position: relative; z-index: 1; }
+
+/* ---------- hand-drawn controls ---------- */
+.btn {
+  position: relative; display: inline-flex; align-items: center; gap: var(--space-xs);
+  min-height: 48px; padding: 0 var(--space-lg); color: var(--color-ink); text-decoration: none; white-space: nowrap;
+  font: 500 var(--text-md)/1 var(--font-body); font-variation-settings: var(--font-body-casual);
+  background: none; border: 0; cursor: pointer; isolation: isolate;
+  transition: transform var(--dur-micro) var(--ease-out), color var(--dur-short) var(--ease-out);
+}
+/* the outline is drawn on its own layer so the wobble never touches the label */
+.btn::before {
+  content: ""; position: absolute; inset: 0; z-index: -1; border: 2px solid currentColor;
+  border-radius: var(--radius-ctl); filter: url(#rough);
+  transition: background-color var(--dur-short) var(--ease-out);
+}
+.btn:hover::before { background: color-mix(in oklab, var(--color-ink) 8%, transparent); }
+.btn:active { transform: translateY(1px) rotate(-0.4deg); }
+.btn:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 4px; }
+.btn.primary { color: var(--color-accent-ink); }
+.btn.primary::before { background: var(--color-accent); border-color: var(--color-accent); }
+.btn.primary:hover::before { background: color-mix(in oklab, var(--color-accent) 85%, var(--color-ink)); }
+.btn[disabled] { color: var(--color-muted); cursor: progress; }
+.btn[disabled]::before { background: none; border-style: dashed; }
+.btn .ico, [data-icon] .ico { width: 22px; height: 22px; flex: none; }
+[data-icon] { display: inline-block; font-style: normal; }
+
+/* ---------- nav ---------- */
+.nav { height: var(--nav-h); display: flex; align-items: center; justify-content: space-between; gap: var(--space-lg); }
+.mark { display: inline-flex; align-items: center; gap: var(--space-xs); text-decoration: none; font: 400 1.75rem/1 var(--font-display); }
+.mark .ico { width: 34px; height: 34px; color: var(--color-accent); }
+.nav nav { display: flex; align-items: center; gap: var(--space-lg); }
+.nav nav > a:not(.btn) { color: var(--color-ink-2); text-decoration: none; }
+.nav nav > a:not(.btn):hover { color: var(--color-ink); text-decoration: underline wavy var(--color-accent) 1px; }
+
+/* ---------- hero ---------- */
+.hero { min-height: calc(100svh - var(--nav-h)); display: flex; flex-direction: column; justify-content: center; gap: var(--space-lg); padding-block: var(--space-2xl); }
+.hero h1 { font-size: clamp(3.25rem, 7.5vw, 7.5rem); line-height: 0.98; font-weight: 400; max-width: 12ch; letter-spacing: -0.01em; }
+.lede { font-size: var(--text-lead); color: var(--color-ink-2); max-width: 34ch; }
+.actions { display: flex; flex-wrap: wrap; gap: var(--space-sm); margin-top: var(--space-xs); }
+.scroll-hint { margin-top: var(--space-xl); color: var(--color-muted); font-size: var(--text-sm); }
+
+/* ---------- walkthrough chapters: text on the left, the scene does the rest ---------- */
+.chapters { display: grid; }
+.chapter { min-height: 100svh; display: flex; flex-direction: column; justify-content: center; gap: var(--space-md); max-width: 30rem; }
+.chapter > [data-icon] .ico { width: 56px; height: 56px; color: var(--color-ink-2); }
+.chapter > [data-icon].glow .ico { color: var(--color-accent); }
+.chapter h2 { font-size: var(--text-section); font-weight: 400; line-height: 1.05; }
+.chapter p { font-size: var(--text-lead); color: var(--color-ink-2); }
+
+/* ---------- try it ---------- */
+.try { padding-block: var(--section-gap) var(--section-gap-s); display: grid; gap: var(--space-xl); }
+.try h2 { font-size: var(--text-section); font-weight: 400; }
+.try-grid { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: var(--gap-columns); align-items: start; }
+.ask-form, .maintainer {
+  position: relative; display: grid; gap: var(--space-sm); padding: var(--space-xl); isolation: isolate;
+}
+.ask-form::before, .maintainer::before {
+  content: ""; position: absolute; inset: 0; z-index: -1; border: 2px solid var(--color-rule);
+  border-radius: var(--radius-card); background: var(--color-paper-2); filter: url(#rough);
+}
+.ask-form label { color: var(--color-ink-2); font-size: var(--text-sm); }
+.ask-form select, .ask-form textarea {
+  width: 100%; color: var(--color-ink); background: var(--color-paper); border: 1.5px solid var(--color-rule);
+  border-radius: 10px 60px 8px 70px / 70px 8px 60px 10px; padding: var(--space-sm) var(--space-md); resize: vertical;
+}
+.ask-form select:focus-visible, .ask-form textarea:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+.ask-form textarea::placeholder { color: var(--color-muted); }
+.ask-form .btn { justify-self: start; margin-top: var(--space-xs); }
+.maintainer > [data-icon] .ico { width: 48px; height: 48px; }
+.maintainer h3 { font-size: var(--text-xl); font-weight: 400; }
+.maintainer p { color: var(--color-ink-2); }
+.maintainer .btn { justify-self: start; }
+
+/* ---------- footer ---------- */
+.foot { padding-block: var(--space-xl) var(--space-2xl); display: grid; gap: var(--space-xs); border-top: 1px dashed var(--color-rule); }
+.foot p { color: var(--color-ink-2); }
+.credits { font-size: var(--text-sm); color: var(--color-muted); }
+.credits a { color: var(--color-ink-2); }
+
+@media (max-width: 60rem) {
+  .try-grid { grid-template-columns: minmax(0, 1fr); }
+  .hero { justify-content: flex-end; padding-bottom: var(--space-xl); }
+  .hero h1, .lede { text-shadow: 0 0 18px var(--color-paper); }
+  /* the scene sits behind the words on narrow screens, so give the words a sheet of their own */
+  .chapter > * { position: relative; }
+  .chapter { justify-content: flex-end; padding-bottom: var(--space-3xl); }
+  .chapter h2, .chapter p { background: color-mix(in oklab, var(--color-paper-2) 82%, transparent); padding: var(--space-xs) var(--space-sm); border-radius: 8px; }
+}
+@media (max-width: 40rem) {
+  .nav nav > a:not(.btn) { display: none; }
+  .ask-form, .maintainer { padding: var(--space-lg); }
+}

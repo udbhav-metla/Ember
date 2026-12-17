@@ -15,6 +15,9 @@ CREATE TABLE IF NOT EXISTS drafts (
   id INTEGER PRIMARY KEY AUTOINCREMENT, item_id TEXT, text TEXT, memory_on INTEGER,
   recalled TEXT, note TEXT, model TEXT, created_at REAL
 );
+CREATE TABLE IF NOT EXISTS projects (
+  repo TEXT PRIMARY KEY, name TEXT, bank TEXT, added_at REAL
+);
 CREATE TABLE IF NOT EXISTS replies (
   id INTEGER PRIMARY KEY AUTOINCREMENT, item_id TEXT, draft_text TEXT, final_text TEXT,
   edit_ratio REAL, lesson TEXT, learned INTEGER DEFAULT 0, sent_at REAL
@@ -37,6 +40,29 @@ def conn():
 def init() -> None:
     with conn() as c:
         c.executescript(SCHEMA)
+        if "project" not in {r["name"] for r in c.execute("PRAGMA table_info(items)")}:
+            c.execute("ALTER TABLE items ADD COLUMN project TEXT")  # databases from before multi-project
+        c.execute("UPDATE items SET project=? WHERE project IS NULL", (config.REPO,))
+        c.execute("INSERT OR IGNORE INTO projects (repo, name, bank, added_at) VALUES (?,?,?,?)",
+                  (config.REPO, config.PROJECT, config.BANK_ID, time.time()))
+
+
+def projects() -> list[dict]:
+    with conn() as c:
+        return [dict(r) for r in c.execute("SELECT repo, name, bank FROM projects ORDER BY added_at")]
+
+
+def get_project(repo: str) -> dict | None:
+    with conn() as c:
+        r = c.execute("SELECT repo, name, bank FROM projects WHERE lower(repo)=lower(?)", (repo,)).fetchone()
+    return dict(r) if r else None
+
+
+def add_project(repo: str, name: str, bank: str) -> dict:
+    with conn() as c:
+        c.execute("INSERT OR IGNORE INTO projects (repo, name, bank, added_at) VALUES (?,?,?,?)",
+                  (repo, name, bank, time.time()))
+    return get_project(repo)
 
 
 def _row(r) -> dict | None:
@@ -49,24 +75,24 @@ def _row(r) -> dict | None:
     return d
 
 
-def upsert_items(items: list[dict]) -> int:
+def upsert_items(project: str, items: list[dict]) -> int:
     """Adds new items; never resets the status of items already answered or skipped."""
     added = 0
     with conn() as c:
         for it in items:
             cur = c.execute(
-                "INSERT OR IGNORE INTO items (id, source, url, title, body, author, created_at, fetched_at, meta)"
-                " VALUES (?,?,?,?,?,?,?,?,?)",
-                (it["id"], it["source"], it["url"], it["title"], it["body"], it["author"], it["created_at"],
+                "INSERT OR IGNORE INTO items (id, project, source, url, title, body, author, created_at, fetched_at, meta)"
+                " VALUES (?,?,?,?,?,?,?,?,?,?)",
+                (it["id"], project, it["source"], it["url"], it["title"], it["body"], it["author"], it["created_at"],
                  time.time(), json.dumps(it.get("meta", {}))))
             added += cur.rowcount
     return added
 
 
-def list_items() -> list[dict]:
+def list_items(project: str) -> list[dict]:
     with conn() as c:
         rows = c.execute("SELECT id, source, url, title, substr(body,1,240) AS body, author, created_at, status, meta"
-                         " FROM items ORDER BY created_at DESC").fetchall()
+                         " FROM items WHERE project=? ORDER BY created_at DESC", (project,)).fetchall()
     return [_row(r) for r in rows]
 
 
@@ -112,8 +138,19 @@ def get_reply(item_id: str) -> dict | None:
         return _row(c.execute("SELECT * FROM replies WHERE item_id=? ORDER BY id DESC LIMIT 1", (item_id,)).fetchone())
 
 
-def replies() -> list[dict]:
+def replies(project: str) -> list[dict]:
     with conn() as c:
         rows = c.execute("SELECT r.id, r.item_id, r.edit_ratio, r.lesson, r.learned, r.sent_at, i.title, i.source"
-                         " FROM replies r LEFT JOIN items i ON i.id = r.item_id ORDER BY r.id").fetchall()
+                         " FROM replies r JOIN items i ON i.id = r.item_id WHERE i.project=? ORDER BY r.id",
+                         (project,)).fetchall()
     return [_row(r) for r in rows]
+
+
+def public_answers(project: str, limit: int = 20) -> list[dict]:
+    """What the maintainer chose to send, newest first: the public page's answered list."""
+    with conn() as c:
+        rows = c.execute("SELECT i.id, i.title, i.source, i.url, r.final_text, r.sent_at FROM replies r"
+                         " JOIN items i ON i.id = r.item_id WHERE i.project=?"
+                         " AND r.id IN (SELECT max(id) FROM replies GROUP BY item_id)"
+                         " ORDER BY r.sent_at DESC LIMIT ?", (project, limit)).fetchall()
+    return [dict(r) for r in rows]

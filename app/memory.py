@@ -1,8 +1,8 @@
-"""Hindsight is Ember's long-term memory.
+"""Hindsight is Ember's long-term memory, one bank per project.
 
 What goes in: every answered question with the maintainer's final reply, a lesson about how they edited the draft,
-and the project's FAQ. What comes out: recalled facts for each new draft, plus two mental models that Hindsight
-keeps up to date: the maintainer's voice and their playbook of recurring fixes.
+notes the maintainer teaches, and the project's docs. What comes out: recalled facts for each draft and each public
+question, plus two mental models Hindsight keeps up to date: the maintainer's voice and their playbook of fixes.
 """
 import asyncio
 import logging
@@ -14,19 +14,27 @@ from . import config
 
 log = logging.getLogger("ember.memory")
 _client: Hindsight | None = None
+_ready: set[str] = set()  # banks already created this run
 
-MISSION = (f"You are the memory of an open-source maintainer of {config.PROJECT}. Remember how they answer "
-           "community questions: the fixes, workarounds, commands and links they give for each problem, and how "
-           "they edit AI-written drafts (tone, length, structure, greetings, phrases they cut or add).")
+# Memories a stranger may be answered from: the maintainer's own words and the project's docs, never style lessons.
+PUBLIC_TAGS = ["kind:answer", "kind:faq", "kind:note"]
 
-MODELS = {
-    "voice": ("Maintainer voice",
-              "How does the maintainer write replies to community questions? Give concrete style rules: tone, "
-              "length, structure, greetings and sign-offs, phrases they cut, things they always include."),
-    "playbook": ("Fix playbook",
-                 f"Which recurring {config.PROJECT} problems has the maintainer answered, and what exact fix, "
-                 "command, setting or link did they give for each?"),
-}
+
+def mission(name: str) -> str:
+    return (f"You are the memory of an open-source maintainer of {name}. Remember how they answer community "
+            "questions: the fixes, workarounds, commands and links they give for each problem, and how they edit "
+            "AI-written drafts (tone, length, structure, greetings, phrases they cut or add).")
+
+
+def models(name: str) -> dict[str, tuple[str, str]]:
+    return {
+        "voice": ("Maintainer voice",
+                  "How does the maintainer write replies to community questions? Give concrete style rules: tone, "
+                  "length, structure, greetings and sign-offs, phrases they cut, things they always include."),
+        "playbook": ("Fix playbook",
+                     f"Which recurring {name} problems has the maintainer answered, and what exact fix, "
+                     "command, setting or link did they give for each?"),
+    }
 
 
 def client() -> Hindsight:
@@ -41,28 +49,28 @@ def enabled() -> bool:
     return bool(config.HINDSIGHT_API_KEY)
 
 
-async def setup() -> None:
-    """Creates the bank and the two mental models once; errors mean they already exist."""
-    if not enabled():
+async def setup(bank: str, name: str) -> None:
+    """Creates the bank and its two mental models once; errors mean they already exist."""
+    if not enabled() or bank in _ready:
         return
     try:
-        await client().acreate_bank(config.BANK_ID, name="Ember", mission=MISSION)
+        await client().acreate_bank(bank, name=f"Ember: {name}", mission=mission(name))
     except Exception as e:
-        log.info("bank: %s", str(e)[:120])
-    for mid, (name, query) in MODELS.items():
+        log.info("bank %s: %s", bank, str(e)[:120])
+    for mid, (title, query) in models(name).items():
         try:
-            await client().acreate_mental_model(config.BANK_ID, name, query, id=mid, max_tokens=900)
+            await client().acreate_mental_model(bank, title, query, id=mid, max_tokens=900)
         except Exception as e:
-            log.info("mental model %s: %s", mid, str(e)[:120])
+            log.info("mental model %s/%s: %s", bank, mid, str(e)[:120])
+    _ready.add(bank)
 
 
-async def retain(content: str, *, context: str, document_id: str, tags: list[str],
+async def retain(bank: str, content: str, *, context: str, document_id: str, tags: list[str],
                  when: datetime | None = None) -> bool:
     if not enabled():
         return False
     try:
-        await client().aretain(config.BANK_ID, content, timestamp=when, context=context, document_id=document_id,
-                               tags=tags)
+        await client().aretain(bank, content, timestamp=when, context=context, document_id=document_id, tags=tags)
         return True
     except Exception as e:
         log.warning("retain failed: %s", str(e)[:200])
@@ -74,12 +82,13 @@ def _fact(r) -> dict:
             "when": str(r.occurred_start or r.mentioned_at or "")[:10] or None, "tags": getattr(r, "tags", None) or []}
 
 
-async def recall(query: str, max_tokens: int = 1800) -> list[dict]:
+async def recall(bank: str, query: str, max_tokens: int = 1800, tags: list[str] | None = None) -> list[dict]:
     if not enabled():
         return []
+    scope = {"tags": tags, "tags_match": "any_strict"} if tags else {}
     try:
-        res = await client().arecall(config.BANK_ID, query, max_tokens=max_tokens, budget="mid",
-                                     types=["world", "experience", "observation"])
+        res = await client().arecall(bank, query, max_tokens=max_tokens, budget="mid",
+                                     types=["world", "experience", "observation"], **scope)
         return [_fact(r) for r in res.results][:12]
     except Exception as e:
         log.warning("recall failed: %s", str(e)[:200])
@@ -90,41 +99,44 @@ def _get(obj, key, default=None):
     return obj.get(key, default) if isinstance(obj, dict) else getattr(obj, key, default)
 
 
-async def mental_model(mid: str) -> dict:
-    """{'content': str, 'updated': str|None}; empty content until Hindsight has refreshed it at least once."""
+async def mental_model(bank: str, mid: str) -> dict:
+    """{'content': str, 'updated': str|None}; content is empty until Hindsight has something to say."""
     if not enabled():
         return {"content": "", "updated": None}
     try:
-        m = await client().aget_mental_model(config.BANK_ID, mid, detail="content")
-        return {"content": _get(m, "content") or "", "updated": str(_get(m, "last_refreshed_at") or "")[:19] or None}
+        m = await client().aget_mental_model(bank, mid, detail="content")
+        content = _get(m, "content") or ""
+        if "no information available" in content.lower():
+            content = ""
+        return {"content": content, "updated": str(_get(m, "last_refreshed_at") or "")[:19] or None}
     except Exception as e:
-        log.info("get mental model %s: %s", mid, str(e)[:120])
+        log.info("get mental model %s/%s: %s", bank, mid, str(e)[:120])
         return {"content": "", "updated": None}
 
 
-async def refresh_models() -> None:
+async def refresh_models(bank: str) -> None:
     if not enabled():
         return
-    await asyncio.gather(*(client().arefresh_mental_model(config.BANK_ID, mid) for mid in MODELS),
+    await asyncio.gather(*(client().arefresh_mental_model(bank, mid) for mid in ("voice", "playbook")),
                          return_exceptions=True)
 
 
-async def count() -> int:
+async def count(bank: str) -> int:
     if not enabled():
         return 0
     try:
-        res = await client().alist_memories(config.BANK_ID, limit=1)
+        res = await client().alist_memories(bank, limit=1)
         return int(_get(res, "total", 0) or 0)
     except Exception as e:
         log.info("count: %s", str(e)[:120])
         return 0
 
 
-async def recent(limit: int = 30) -> list[dict]:
+async def recent(bank: str, limit: int = 30) -> list[dict]:
     if not enabled():
         return []
     try:
-        res = await client().alist_memories(config.BANK_ID, limit=limit)
+        res = await client().alist_memories(bank, limit=limit)
         out = []
         for i in res.items or []:
             d = i if isinstance(i, dict) else i.to_dict()

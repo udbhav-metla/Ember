@@ -32,11 +32,8 @@ def _item(source: str, url: str, title: str, body: str, author: str | None, crea
     }
 
 
-async def github_issues(c: httpx.AsyncClient, limit: int = 30) -> list[dict]:
-    headers = {"Accept": "application/vnd.github+json"}
-    if config.GITHUB_TOKEN:
-        headers["Authorization"] = f"Bearer {config.GITHUB_TOKEN}"
-    r = await c.get(f"https://api.github.com/repos/{config.REPO}/issues", headers=headers,
+async def github_issues(c: httpx.AsyncClient, repo: str, limit: int = 30) -> list[dict]:
+    r = await c.get(f"https://api.github.com/repos/{repo}/issues", headers=_gh_headers(),
                     params={"state": "open", "sort": "created", "direction": "desc", "per_page": 60})
     r.raise_for_status()
     out = []
@@ -49,12 +46,12 @@ async def github_issues(c: httpx.AsyncClient, limit: int = 30) -> list[dict]:
     return out[:limit]
 
 
-async def youtube_questions(c: httpx.AsyncClient, videos: int = 6, per_video: int = 3) -> list[dict]:
+async def youtube_questions(c: httpx.AsyncClient, name: str, videos: int = 6, per_video: int = 3) -> list[dict]:
     if not config.YOUTUBE_API_KEY:
         return []
     since = (datetime.now(timezone.utc) - timedelta(days=120)).strftime("%Y-%m-%dT%H:%M:%SZ")
     r = await c.get("https://www.googleapis.com/youtube/v3/search", params={
-        "part": "snippet", "q": f"{config.PROJECT} tutorial", "type": "video", "order": "viewCount",
+        "part": "snippet", "q": f"{name} tutorial", "type": "video", "order": "viewCount",
         "publishedAfter": since, "maxResults": videos}, headers={"x-goog-api-key": config.YOUTUBE_API_KEY})
     r.raise_for_status()
     out = []
@@ -88,21 +85,21 @@ async def youtube_questions(c: httpx.AsyncClient, videos: int = 6, per_video: in
 _ENGLISH = {"the", "and", "to", "is", "i", "a", "of", "it", "my", "with", "for", "in", "on", "you", "this", "that"}
 
 
-async def forum_threads(c: httpx.AsyncClient, limit: int = 8) -> list[dict]:
+async def forum_threads(c: httpx.AsyncClient, name: str, limit: int = 8) -> list[dict]:
     if not config.EXA_API_KEY:
         return []
     since = (datetime.now(timezone.utc) - timedelta(days=60)).strftime("%Y-%m-%dT00:00:00.000Z")
     r = await c.post("https://api.exa.ai/search", headers={"x-api-key": config.EXA_API_KEY}, json={
-        "query": f"forum thread where someone asks for help with {config.PROJECT} (running local LLMs)",
+        "query": f"forum thread where someone asks for help with {name}",
         "numResults": limit * 3, "startPublishedDate": since, "type": "auto",
-        "excludeDomains": ["github.com", "youtube.com", "ollama.com"],
+        "excludeDomains": ["github.com", "youtube.com"],
         "contents": {"text": {"maxCharacters": 1800}}})
     r.raise_for_status()
     out = []
     for x in r.json().get("results", []):
         text = x.get("text") or ""
         title = x.get("title") or ""
-        if config.PROJECT.lower() not in (text + title).lower():
+        if name.lower() not in (text + title).lower():
             continue
         if sum(ch.isascii() for ch in title + text[:300]) < 0.95 * len(title + text[:300]):
             continue  # shortcut: English threads only; drafts are written in English
@@ -115,11 +112,11 @@ async def forum_threads(c: httpx.AsyncClient, limit: int = 8) -> list[dict]:
     return out[:limit]
 
 
-async def collect() -> tuple[list[dict], dict]:
+async def collect(repo: str, name: str) -> tuple[list[dict], dict]:
     """Returns (items, per-source report). One failing source never blocks the others."""
     report = {}
     async with httpx.AsyncClient(timeout=TIMEOUT, follow_redirects=True) as c:
-        jobs = {"github": github_issues(c), "youtube": youtube_questions(c), "forum": forum_threads(c)}
+        jobs = {"github": github_issues(c, repo), "youtube": youtube_questions(c, name), "forum": forum_threads(c, name)}
         results = await asyncio.gather(*jobs.values(), return_exceptions=True)
     items = []
     for name, res in zip(jobs, results):
@@ -134,11 +131,25 @@ async def collect() -> tuple[list[dict], dict]:
     return items, report
 
 
-async def project_faq() -> list[tuple[str, str]]:
-    """The project's own FAQ split into (question, answer) sections, used to seed Ember's knowledge."""
+def _gh_headers() -> dict:
+    h = {"Accept": "application/vnd.github+json"}
+    if config.GITHUB_TOKEN:
+        h["Authorization"] = f"Bearer {config.GITHUB_TOKEN}"
+    return h
+
+
+async def repo_info(repo: str) -> dict | None:
+    """The public GitHub repo, or None if it doesn't exist."""
     async with httpx.AsyncClient(timeout=TIMEOUT) as c:
-        for path in ("docs/faq.mdx", "docs/faq.md"):
-            r = await c.get(f"https://raw.githubusercontent.com/{config.REPO}/main/{path}")
+        r = await c.get(f"https://api.github.com/repos/{repo}", headers=_gh_headers())
+    return r.json() if r.status_code == 200 else None
+
+
+async def project_docs(repo: str) -> list[tuple[str, str]]:
+    """The project's FAQ (or, failing that, its README) split into (heading, text) sections to seed Ember's memory."""
+    async with httpx.AsyncClient(timeout=TIMEOUT, follow_redirects=True) as c:
+        for path in ("docs/faq.mdx", "docs/faq.md", "FAQ.md", "README.md"):
+            r = await c.get(f"https://raw.githubusercontent.com/{repo}/HEAD/{path}")
             if r.status_code == 200:
                 break
         else:

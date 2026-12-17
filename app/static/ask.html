@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ask the maintainers</title>
+<meta name="description" content="Answers from replies the project's maintainers already approved">
+<meta name="theme-color" content="#1d3461">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 4c4 6 9 9 9 15a9 9 0 0 1-18 0c0-4 3-6 4-9 1 3 3 4 3 4 0-4 1-7 2-10z' fill='%23F0A15C'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Architects+Daughter&family=Recursive:wght,CASL,MONO@300..800,0..1,0..1&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/landing.css">
+<link rel="stylesheet" href="/static/ask.css">
+</head>
+<body>
+<svg width="0" height="0" aria-hidden="true" style="position:absolute">
+  <filter id="rough"><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="4"/><feDisplacementMap in="SourceGraphic" scale="3.5"/></filter>
+</svg>
+
+<header class="nav container">
+  <a class="mark" href="/" aria-label="Ember home"><i data-icon="idea"></i><span>Ember</span></a>
+  <nav aria-label="Main">
+    <a href="/">How it works</a>
+    <a class="btn" href="/app">Maintainer inbox</a>
+  </nav>
+</header>
+
+<main class="container ask">
+  <section class="ask-head" aria-labelledby="ask-title">
+    <h1 id="ask-title">Ask the maintainers</h1>
+    <p class="lede" id="ask-sub">Answers come only from replies they already approved.</p>
+  </section>
+
+  <form class="ask-form" id="ask-form">
+    <label for="q">Your question</label>
+    <textarea id="q" rows="4" minlength="8" maxlength="2000" required placeholder="Describe what you tried and what happened"></textarea>
+    <div class="form-row">
+      <button class="btn primary" type="submit" id="ask-btn"><i data-icon="search"></i><span>Ask</span></button>
+      <span class="hint">Nothing is posted publicly</span>
+    </div>
+  </form>
+
+  <section class="result" id="result" aria-live="polite" hidden></section>
+
+  <section class="answered" aria-labelledby="answered-title">
+    <h2 id="answered-title">Answered recently</h2>
+    <ol class="answered-list" id="answered"></ol>
+  </section>
+</main>
+
+<footer class="foot container">
+  <p>Answers are drafted from the maintainers’ own replies by Ember. Check commands before you run them.</p>
+  <p class="credits">Icons: <a href="https://www.streamlinehq.com/icons/streamline-freehand" rel="noopener">Streamline Freehand</a>, free set. Memory: <a href="https://hindsight.vectorize.io" rel="noopener">Hindsight</a>.</p>
+</footer>
+
+<script type="module" src="/static/ask.js"></script>
+</body>
+</html>

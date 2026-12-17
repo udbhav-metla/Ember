@@ -237,6 +237,27 @@ def report(s):
     s.wait(4)
 
 
+def repeats(s):
+    s.wait(0.6)
+    s.hover(".item .repeat", 30)
+    s.wait(0.8)
+    s.click(".item:has(.repeat)")
+    s.page.wait_for_selector(".repeat-note")
+    s.wait(0.6)
+    s.hover(".repeat-note", 30)
+    s.wait(3)
+
+
+def band(s):
+    s.wait(0.6)
+    s.click("#band-btn")
+    s.page.wait_for_selector(".band-preview")
+    s.mark("reveal")
+    s.wait(0.6)
+    s.hover(".band-preview", 35)
+    s.wait(4)
+
+
 SHOTS = {
     "hero": (hero_setup, hero),
     "chapters": (hero_setup, chapters),
@@ -249,6 +270,8 @@ SHOTS = {
     "memory": (open_app, memory),
     "ask": (ask_setup, ask),
     "report": (open_app, report),
+    "repeats": (open_app, repeats),
+    "band": (open_app, band),
 }
 
 

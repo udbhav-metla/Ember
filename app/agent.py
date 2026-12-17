@@ -83,8 +83,18 @@ _LOOKALIKES = str.maketrans({"\u2010": "-", "\u2011": "-", "\u2012": "-", "\u201
                              "\u00a0": " ", "\u202f": " "})
 
 
+_PLACEHOLDER_URL = re.compile(r"https?://(<[^<>\s]+>|\{[^{}\s]+\})(:\d+)?(?=[/\s`)\]]|$)\S*")
+_CODE_OR_URL = re.compile(r"```.*?```|`[^`\n]+`|https?://\S+", re.S)
+
+
+def ascii_code(text: str) -> str:
+    """Models emit typographic dashes and quotes inside commands; a copied command then fails in the shell.
+    Replace them with ASCII inside code and links only, so what is shown is exactly what gets checked."""
+    return _CODE_OR_URL.sub(lambda m: m.group(0).translate(_LOOKALIKES), text)
+
+
 def _norm(t: str) -> str:
-    # models often emit typographic dashes and quotes inside commands; compare them as the ASCII the shell sees
+    # sources may hold typographic dashes; replies are made ASCII in code first (ascii_code), so this is exact
     return re.sub(r"\s+", " ", t.translate(_LOOKALIKES)).strip().lower()
 
 
@@ -106,9 +116,8 @@ def fact_check(reply: str, sources: list[str], asker: str = "") -> list[dict]:
             ok = key in corpus
             out.append({"kind": kind, "text": text.strip(), "ok": ok, "asker": not ok and bool(theirs) and key in theirs})
 
-    for url in _URL.findall(reply):
-        if "<" not in url and "{" not in url:  # placeholders like http://<your-host>:11434 aren't links
-            add("link", url.rstrip(".,;:"))
+    for url in _URL.findall(_PLACEHOLDER_URL.sub(" ", reply)):  # http://<your-host>:11434 points nowhere
+        add("link", url.rstrip(".,;:"))
     for block in _FENCED.findall(reply):
         for line in block.splitlines():
             line = line.split("  #")[0].split(" # ")[0].strip()
@@ -153,7 +162,7 @@ async def draft(item_id: str, memory_on: bool = True) -> dict:
     data, model = await llm.generate_json(_memory_system(p["name"]), prompt, purpose="chat", max_wait=10)
     used = {int(n) for n in data.get("used", []) if str(n).isdigit()}
     recalled = [{**f, "used": n in used} for n, f in enumerate(facts, 1)]
-    reply = str(data.get("reply", "")).strip()
+    reply = ascii_code(str(data.get("reply", "")).strip())
     checks = fact_check(reply, [f["text"] for f in facts] + [voice["content"], playbook["content"]],
                         asker=f"{item['title']}\n{item['body']}")
     return db.add_draft(item_id, reply, True, recalled, str(data.get("note", "")).strip(), model, checks)
@@ -239,7 +248,7 @@ async def ask(p: dict, question: str, escalate: bool = False) -> dict:
             _ask_system(p["name"]),
             f"<visitor_question>\n{question}\n</visitor_question>\n\nMAINTAINER-APPROVED NOTES\n{numbered}",
             purpose="chat", max_wait=10)
-        text = str(data.get("answer") or "").strip()
+        text = ascii_code(str(data.get("answer") or "").strip())
         # a public answer may only repeat commands and links the maintainers already gave; anything else goes to them
         unverified = [c for c in fact_check(text, [f["text"] for f in facts]) if not c["ok"]]
         if data.get("answerable") is True and text and not unverified:

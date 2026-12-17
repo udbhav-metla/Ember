@@ -95,6 +95,8 @@ tests/
 - Reddit blocks automated readers, so forum threads come from Exa web search instead.
 - Forum results are filtered to English with a simple word check.
 - Ember drafts only. It never posts to GitHub, YouTube or forums.
+- The inbox and every write API are for the maintainer: with `EMBER_ADMIN_KEY` unset they answer only on this machine; set it before deploying and sign in at `/login`. The home page and Ask pages stay public.
+- The public Ask page recalls only the maintainer's own answers, docs and notes. The community question that prompted an answer is stored separately and never shown to the public.
 - The public Ask page is limited to 8 questions per visitor every 10 minutes, counted in memory on one server.
 - Ask-page answers are AI-written from approved replies; the footer tells readers to check commands before running them.
 

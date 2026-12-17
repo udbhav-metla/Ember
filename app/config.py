@@ -37,3 +37,6 @@ EXA_API_KEY = env("EXA_API_KEY")
 REPO = env("EMBER_REPO", "ollama/ollama")
 PROJECT = env("EMBER_PROJECT", "Ollama")
 DB_PATH = Path(env("EMBER_DB", str(ROOT / "data" / "ember.db")))
+
+# Maintainer pages and write APIs. Unset: only this machine may use them. Set it before deploying.
+ADMIN_KEY = env("EMBER_ADMIN_KEY")

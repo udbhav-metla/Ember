@@ -1,5 +1,7 @@
 """Ember web app: FastAPI serves the maintainer UI, the public Ask page and a small JSON API."""
 import asyncio
+import hashlib
+import hmac
 import logging
 import re
 import time
@@ -8,7 +10,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -52,6 +54,38 @@ async def same_origin_writes(request: Request, call_next):
     return await call_next(request)
 
 
+# ---------- maintainer access ----------
+MAINTAINER_PREFIXES = ("/api/inbox", "/api/sync", "/api/items", "/api/memory", "/api/teach", "/api/import-docs",
+                       "/api/health")
+COOKIE = "ember_admin"
+LOOPBACK = {"127.0.0.1", "::1", "localhost"}
+
+
+def _token(key: str) -> str:
+    return hashlib.sha256(f"ember-admin:{key}".encode()).hexdigest()  # the cookie never holds the key itself
+
+
+def _is_maintainer(request: Request) -> bool:
+    if config.ADMIN_KEY:
+        return hmac.compare_digest(request.cookies.get(COOKIE, ""), _token(config.ADMIN_KEY))
+    return bool(request.client) and request.client.host in LOOPBACK  # no key: this machine only
+
+
+def _maintainer_only(request: Request) -> bool:
+    path = request.url.path
+    return (path == "/app" or path.startswith(MAINTAINER_PREFIXES)
+            or (path == "/api/projects" and request.method == "POST"))
+
+
+@app.middleware("http")
+async def maintainer_gate(request: Request, call_next):
+    if _maintainer_only(request) and not _is_maintainer(request):
+        if request.url.path == "/app":
+            return RedirectResponse("/login", status_code=303)
+        return JSONResponse({"detail": "Maintainer sign-in required."}, status_code=401)
+    return await call_next(request)
+
+
 def project(repo: str | None) -> dict:
     p = db.get_project(repo or config.REPO)
     if not p:
@@ -82,7 +116,36 @@ class AskIn(BaseModel):
     escalate: bool = False
 
 
+class LoginIn(BaseModel):
+    key: str = Field(min_length=1, max_length=500)
+
+
+_logins: dict[str, deque] = defaultdict(deque)
+
+
 # ---------- pages ----------
+@app.get("/login")
+def login_page():
+    return FileResponse(STATIC / "login.html")
+
+
+@app.post("/api/login")
+def login(body: LoginIn, request: Request):
+    ip = request.client.host if request.client else "?"
+    q, now = _logins[ip], time.time()
+    while q and now - q[0] > 600:
+        q.popleft()
+    if len(q) >= 10:
+        raise HTTPException(429, "Too many tries. Wait ten minutes.")
+    q.append(now)
+    if not config.ADMIN_KEY:
+        raise HTTPException(400, "No maintainer key is set on this server. Set EMBER_ADMIN_KEY, or open it on this machine.")
+    if not hmac.compare_digest(body.key, config.ADMIN_KEY):
+        raise HTTPException(401, "That key doesn't match.")
+    res = JSONResponse({"ok": True})
+    res.set_cookie(COOKIE, _token(config.ADMIN_KEY), httponly=True, samesite="strict",
+                   secure=request.url.scheme == "https", max_age=60 * 60 * 24 * 14)
+    return res
 @app.get("/")
 def landing():
     return FileResponse(STATIC / "landing.html")
@@ -116,7 +179,7 @@ async def add_project(body: ProjectIn):
     if not info:
         raise HTTPException(404, f"No public GitHub repo called {repo}.")
     full = info["full_name"]
-    bank = "EMBER-" + re.sub(r"[^A-Za-z0-9]+", "-", full).upper()
+    bank = f"EMBER-GH{int(info['id'])}"  # GitHub's numeric id: one bank per repo, no name collisions
     p = db.add_project(full, info["name"], bank)
     _background(memory.setup(p["bank"], p["name"]))
     _background(agent.sync(p))

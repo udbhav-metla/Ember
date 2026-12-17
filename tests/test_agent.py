@@ -29,9 +29,30 @@ def test_ask_rate_limit():
     assert results[:-1] == [False] * main.ASK_LIMIT and results[-1] is True
 
 
-def test_repo_names_reject_dot_segments():
+def _client(monkeypatch, key="s3cret"):
     from fastapi.testclient import TestClient
+    from app import config
     from app.main import app
-    with TestClient(app, base_url="http://localhost") as c:
+    monkeypatch.setattr(config, "ADMIN_KEY", key)
+    return TestClient(app, base_url="http://localhost")
+
+
+def test_repo_names_reject_dot_segments(monkeypatch):
+    with _client(monkeypatch) as c:
+        assert c.post("/api/login", json={"key": "s3cret"}).status_code == 200
         for bad in ("../etc", "a/..", "./x", "no-slash"):
             assert c.post("/api/projects", json={"repo": bad}).status_code == 422, bad
+
+
+def test_maintainer_routes_need_the_key(monkeypatch):
+    with _client(monkeypatch) as c:
+        for method, path in (("get", "/api/inbox"), ("post", "/api/sync"), ("get", "/api/memory"),
+                             ("post", "/api/teach"), ("post", "/api/projects"), ("get", "/api/health")):
+            assert getattr(c, method)(path).status_code == 401, path
+        assert c.get("/app", follow_redirects=False).headers["location"] == "/login"
+        assert c.post("/api/login", json={"key": "wrong"}).status_code == 401
+        # public pages stay open
+        assert c.get("/").status_code == 200 and c.get("/api/projects").status_code == 200
+        assert c.post("/api/login", json={"key": "s3cret"}).status_code == 200
+        assert "s3cret" not in c.cookies.get("ember_admin", "")
+        assert c.get("/api/inbox").status_code == 200

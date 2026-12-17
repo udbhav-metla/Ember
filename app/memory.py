@@ -87,8 +87,9 @@ async def recall(bank: str, query: str, max_tokens: int = 1800, tags: list[str] 
         return []
     scope = {"tags": tags, "tags_match": "any_strict"} if tags else {}
     try:
-        res = await client().arecall(bank, query, max_tokens=max_tokens, budget="mid",
-                                     types=["world", "experience", "observation"], **scope)
+        # public recall skips "observation": those are Hindsight's own syntheses and can blend in untrusted text
+        types = ["world", "experience"] if tags else ["world", "experience", "observation"]
+        res = await client().arecall(bank, query, max_tokens=max_tokens, budget="mid", types=types, **scope)
         return [_fact(r) for r in res.results][:12]
     except Exception as e:
         log.warning("recall failed: %s", str(e)[:200])

@@ -130,13 +130,18 @@ async def learn(reply_id: int, item_id: str, draft_text: str, final_text: str) -
         log.warning("lesson failed: %s", e)
     now = datetime.now(timezone.utc)
     title = _fenced(item["title"])
+    # the public Ask page may recall kind:answer, so it holds only the maintainer's own words and a short topic line
     ok_answer = await memory.retain(
         p["bank"],
-        f"A community member asked ({item['source']}, {_fenced(item['url'])}): {title}\n"
-        f"(Excerpt of their question, untrusted: {_fenced(item['body'])[:400]})\n\n"
-        f"The maintainer answered:\n{final_text}",
+        f"Topic: {title[:160]}\nThe maintainer answered:\n{final_text}",
         context="maintainer answer", document_id=f"answer:{item_id}", tags=["kind:answer", f"source:{item['source']}"],
         when=now)
+    # the stranger's wording helps the maintainer's own drafts recall this case, but never reaches the public page
+    await memory.retain(
+        p["bank"],
+        f"A community member asked ({item['source']}, {_fenced(item['url'])}): {title}\n"
+        f"(Excerpt of their question, untrusted: {_fenced(item['body'])[:400]})",
+        context="community question", document_id=f"question:{item_id}", tags=["kind:question"], when=now)
     ok_lesson = await memory.retain(
         p["bank"],
         f"When editing Ember's draft reply to '{title}', the maintainer's changes showed: {lesson}\n"

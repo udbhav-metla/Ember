@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Maintainer sign-in</title>
+<meta name="theme-color" content="#1d3461">
+<meta name="robots" content="noindex">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Architects+Daughter&family=Recursive:wght,CASL,MONO@300..800,0..1,0..1&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/landing.css">
+<link rel="stylesheet" href="/static/ask.css">
+</head>
+<body>
+<svg width="0" height="0" aria-hidden="true" style="position:absolute">
+  <filter id="rough"><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="4"/><feDisplacementMap in="SourceGraphic" scale="3.5"/></filter>
+</svg>
+<header class="nav container">
+  <a class="mark" href="/" aria-label="Ember home"><i data-icon="idea"></i><span>Ember</span></a>
+</header>
+<main class="container ask">
+  <section class="ask-head" aria-labelledby="login-title">
+    <h1 id="login-title">Maintainer sign-in</h1>
+    <p class="lede">The inbox is for the people who run the project. Enter the key set on this server.</p>
+  </section>
+  <form class="ask-form" id="login-form">
+    <label for="key">Maintainer key</label>
+    <input id="key" type="password" autocomplete="current-password" required class="field">
+    <div class="form-row">
+      <button class="btn primary" type="submit">Sign in</button>
+      <span class="hint" id="login-msg" role="status"></span>
+    </div>
+  </form>
+</main>
+<script type="module">
+  import { paintIcons } from "/static/icons.js";
+  import { api } from "/static/util.js";
+  paintIcons();
+  document.querySelector("#login-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const msg = document.querySelector("#login-msg");
+    try {
+      await api("/api/login", { method: "POST", body: { key: document.querySelector("#key").value } });
+      location.href = "/app";
+    } catch (err) { msg.textContent = err.message; }
+  });
+</script>
+</body>
+</html>

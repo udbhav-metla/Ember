@@ -84,7 +84,8 @@ _LOOKALIKES = str.maketrans({"\u2010": "-", "\u2011": "-", "\u2012": "-", "\u201
                              "\u00a0": " ", "\u202f": " "})
 
 
-_LINK_TOKEN = re.compile(r"https?://[^\s)\]`'\"]+")
+# every http(s):// wherever it starts, nested ones too (the lookahead lets matches overlap)
+_LINK_TOKEN = re.compile(r"(?=(https?://[^\s)\]`'\"]+))", re.I)
 _PLACEHOLDER_HOST = re.compile(r"(<[^<>\s@]+>|\{[^{}\s@]+\})(:\d+)?")
 _CODE_OR_URL = re.compile(r"```.*?```|`[^`\n]+`|https?://\S+", re.S)
 

@@ -27,7 +27,9 @@ class RetryLater(LLMError):
 
 # purpose -> ordered (provider, model). Chat wants speed and quality; batch labelling wants throughput.
 ROUTES = {
-    "chat": [("groq", config.GROQ_MODEL), ("groq", "qwen/qwen3-32b"), ("gemini", config.GEMINI_MODEL)],
+    # someone is waiting on chat: Flash-Lite answers in seconds where full Flash can think for a minute
+    "chat": [("groq", config.GROQ_MODEL), ("groq", "openai/gpt-oss-20b"),
+             ("gemini", config.env("GEMINI_CHAT_MODEL", "gemini-3.5-flash-lite"))],
     "batch": [("groq", config.env("GROQ_BATCH_MODEL", "openai/gpt-oss-20b")), ("groq", config.GROQ_MODEL),
               ("gemini", config.GEMINI_MODEL)],
 }
@@ -42,6 +44,19 @@ def _retry_after(r: httpx.Response) -> float:
         return 20.0
 
 
+_http: tuple | None = None  # (event loop, client)
+
+
+def _client() -> httpx.AsyncClient:
+    """One client per event loop: building a new one means a fresh SSL context, which stalls the whole server for
+    a few hundred ms, and a fresh TLS handshake per call."""
+    global _http
+    loop = asyncio.get_running_loop()
+    if _http is None or _http[0] is not loop:
+        _http = (loop, httpx.AsyncClient())
+    return _http[1]
+
+
 async def _gemini(model, system, messages, json_mode, timeout):
     body = {
         "systemInstruction": {"parts": [{"text": system}]},
@@ -49,9 +64,8 @@ async def _gemini(model, system, messages, json_mode, timeout):
                      for m in messages],
         "generationConfig": {"temperature": 0.3, **({"responseMimeType": "application/json"} if json_mode else {})},
     }
-    async with httpx.AsyncClient(timeout=timeout) as c:
-        r = await c.post(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-                         headers={"x-goog-api-key": config.GEMINI_API_KEY}, json=body)
+    r = await _client().post(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+                             headers={"x-goog-api-key": config.GEMINI_API_KEY}, json=body, timeout=timeout)
     if r.status_code in (429, 503):
         raise RetryLater(f"gemini {model} HTTP {r.status_code}", _retry_after(r) if r.status_code == 429 else 60)
     if r.status_code != 200:
@@ -69,9 +83,8 @@ async def _groq(model, system, messages, json_mode, timeout):
     body = {"model": model, "temperature": 0.3, "messages": [{"role": "system", "content": system}, *messages]}
     if json_mode:
         body["response_format"] = {"type": "json_object"}
-    async with httpx.AsyncClient(timeout=timeout) as c:
-        r = await c.post("https://api.groq.com/openai/v1/chat/completions",
-                         headers={"Authorization": f"Bearer {config.GROQ_API_KEY}"}, json=body)
+    r = await _client().post("https://api.groq.com/openai/v1/chat/completions",
+                             headers={"Authorization": f"Bearer {config.GROQ_API_KEY}"}, json=body, timeout=timeout)
     if r.status_code in (429, 503):
         raise RetryLater(f"groq {model} HTTP {r.status_code}", _retry_after(r))
     if r.status_code != 200:
@@ -131,6 +144,8 @@ async def generate(system: str, messages: list[dict], json_mode: bool = False, t
 
 async def generate_json(system: str, prompt: str, timeout: float = 60.0, purpose: str = "batch",
                         max_wait: float = 65) -> tuple[dict, str]:
+    if purpose == "chat":  # someone is waiting: a stuck provider should hand over fast, not hold them a minute
+        timeout = min(timeout, 20)
     out = await generate(system, [{"role": "user", "content": prompt}], json_mode=True, timeout=timeout,
                          purpose=purpose, max_wait=max_wait)
     text = out["text"].strip()

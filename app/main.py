@@ -46,7 +46,7 @@ app = FastAPI(title="Ember", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 # Only answer to our own host names (blocks DNS rebinding); add a deployed domain via EMBER_HOSTS.
 app.add_middleware(TrustedHostMiddleware,
-                   allowed_hosts=["localhost", "127.0.0.1", *filter(None, config.env("EMBER_HOSTS").split(","))])
+                   allowed_hosts=["localhost", "127.0.0.1", *config.HOSTS])
 
 
 @app.middleware("http")
@@ -72,7 +72,7 @@ def _token(key: str) -> str:
 def _is_maintainer(request: Request) -> bool:
     if config.ADMIN_KEY:
         return hmac.compare_digest(request.cookies.get(COOKIE, ""), _token(config.ADMIN_KEY))
-    if config.env("EMBER_HOSTS"):
+    if config.HOSTS:
         return False  # deployed without a key: behind a proxy every visitor can look local, so lock it
     return bool(request.client) and request.client.host in LOOPBACK  # no key: this machine only
 
@@ -137,7 +137,7 @@ def login_page():
 
 @app.post("/api/login")
 def login(body: LoginIn, request: Request):
-    ip = request.client.host if request.client else "?"
+    ip = _visitor_ip(request)
     q, now = _logins[ip], time.time()
     while q and now - q[0] > 600:
         q.popleft()
@@ -325,6 +325,15 @@ def _rate_limited(ip: str) -> bool:
     return False
 
 
+def _visitor_ip(request: Request) -> str:
+    # On Render every request arrives from its proxy, which appends the real client address last;
+    # earlier entries come from the client and can be forged, so only the last one counts.
+    # shortcut: assumes one proxy hop; revisit if a CDN is put in front of Render
+    if config.env("RENDER") and request.headers.get("x-forwarded-for"):
+        return request.headers["x-forwarded-for"].split(",")[-1].strip()
+    return request.client.host if request.client else "?"
+
+
 @app.get("/api/public/{owner}/{name}")
 def public(owner: str, name: str):
     p = project(f"{owner}/{name}")
@@ -336,7 +345,7 @@ async def ask(body: AskIn, request: Request):
     if len(re.findall(r"[^\W\d_]", body.question)) < 6:  # emoji, digits or symbols only: nothing to answer
         raise HTTPException(422, "Write the question in words, so the maintainers can answer it.")
     p = project(body.project)
-    if _rate_limited(request.client.host if request.client else "?"):
+    if _rate_limited(_visitor_ip(request)):
         raise HTTPException(429, "That's a lot of questions at once. Try again in a few minutes.")
     try:
         out = await agent.ask(p, body.question, body.escalate)

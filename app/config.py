@@ -40,3 +40,5 @@ DB_PATH = Path(env("EMBER_DB", str(ROOT / "data" / "ember.db")))
 
 # Maintainer pages and write APIs. Unset: only this machine may use them. Set it before deploying.
 ADMIN_KEY = env("EMBER_ADMIN_KEY")
+# public host names: EMBER_HOSTS, plus the address Render gives the service (it sets this variable itself)
+HOSTS = [h.strip() for h in f'{env("EMBER_HOSTS")},{env("RENDER_EXTERNAL_HOSTNAME")}'.split(",") if h.strip()]

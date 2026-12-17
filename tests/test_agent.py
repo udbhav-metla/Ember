@@ -62,3 +62,12 @@ def test_deployed_without_a_key_stays_locked(monkeypatch):
     monkeypatch.setenv("EMBER_HOSTS", "ember.example.com")
     with _client(monkeypatch, key=None) as c:
         assert c.get("/api/inbox").status_code == 401
+
+
+def test_small_bad_requests_get_clear_errors(monkeypatch):
+    with _client(monkeypatch) as c:
+        assert c.post("/api/login", json={"key": "s3cret"}).status_code == 200
+        assert c.post("/api/items/nope/skip").status_code == 404
+        assert c.post("/api/items/nope/restore").status_code == 404
+        r = c.post("/api/ask", json={"project": "a/b", "question": "😀😀😀😀😀😀😀😀😀"})
+        assert r.status_code == 422 and "in words" in r.json()["detail"]

@@ -153,7 +153,7 @@ copy .env.example .env   # then fill in your keys
 | Key | Used for | Required |
 |---|---|---|
 | `HINDSIGHT_API_KEY` | Long-term memory | Yes |
-| `GROQ_API_KEY` | Writing drafts (`openai/gpt-oss-120b`, falling back to `qwen/qwen3-32b`) | Yes |
+| `GROQ_API_KEY` | Writing drafts (`openai/gpt-oss-120b`, falling back to `openai/gpt-oss-20b`, then Gemini Flash-Lite) | Yes |
 | `GEMINI_API_KEY` | Backup writing model when Groq is busy | No |
 | `GITHUB_TOKEN` | Reading issues (works without it, at a lower rate limit) | No |
 | `YOUTUBE_API_KEY` | Reading YouTube comments | No |

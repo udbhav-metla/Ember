@@ -266,15 +266,21 @@ def answer(item_id: str, body: AnswerIn, tasks: BackgroundTasks):
     return out
 
 
+def _status(item_id: str, status: str) -> None:
+    if not db.get_item(item_id):
+        raise HTTPException(404, "This question is no longer in the inbox.")
+    db.set_status(item_id, status)
+
+
 @app.post("/api/items/{item_id}/skip")
 def skip(item_id: str):
-    db.set_status(item_id, "skipped")
+    _status(item_id, "skipped")
     return {"ok": True}
 
 
 @app.post("/api/items/{item_id}/restore")
 def restore(item_id: str):
-    db.set_status(item_id, "new")
+    _status(item_id, "new")
     return {"ok": True}
 
 
@@ -327,6 +333,8 @@ def public(owner: str, name: str):
 
 @app.post("/api/ask")
 async def ask(body: AskIn, request: Request):
+    if len(re.findall(r"[^\W\d_]", body.question)) < 6:  # emoji, digits or symbols only: nothing to answer
+        raise HTTPException(422, "Write the question in words, so the maintainers can answer it.")
     p = project(body.project)
     if _rate_limited(request.client.host if request.client else "?"):
         raise HTTPException(429, "That's a lot of questions at once. Try again in a few minutes.")

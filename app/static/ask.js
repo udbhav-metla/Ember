@@ -39,6 +39,9 @@ async function ask(question, escalate = false) {
         <div class="md">${md(out.answer)}</div>${sources}
         <button class="btn" type="button" id="escalate">${icon("inbox")}Didn't help? Send it to the maintainers</button>`);
       $("#escalate").onclick = () => ask(lastQuestion, true);
+    } else if (out.off_topic) {
+      show(`<div class="result-head">${icon("question")}<h2>That isn't about this project</h2></div>
+        <p class="note">Ask something about using or building it, and Ember will check the maintainers' past answers.</p>`, true);
     } else {
       show(`<div class="result-head">${icon("inbox")}<h2>Sent to the maintainers' inbox</h2></div>
         <p class="note">${escalate ? "They'll see it with the rest of their open questions." : "Nothing they've answered covers this yet, so it went to them instead of guessing."} Ember never posts for them, so look for their reply where you usually ask.</p>`, true);

@@ -156,3 +156,27 @@ def test_a_placeholder_in_the_userinfo_does_not_hide_the_host():
 def test_a_link_nested_inside_a_placeholder_link_is_checked():
     checks = agent.fact_check("See http://<h>/https://evil.example/x and HTTPS://evil.example/y", ["nothing"])
     assert [c["text"] for c in checks] == ["https://evil.example/x", "HTTPS://evil.example/y"]
+
+
+def test_ask_rewrites_once_when_the_model_adds_an_unapproved_value(fake):
+    saved, calls = fake
+    saved.append({"bank": P["bank"], "content": "Set OLLAMA_HOST to the port you want, then restart.",
+                  "tags": ["kind:answer"], "document_id": "a"})
+    replies = iter([{"answerable": True, "answer": "Use `OLLAMA_HOST=0.0.0.0:12345`.", "used": [1]},
+                    {"answerable": True, "answer": "Set OLLAMA_HOST to the port you want, then restart.", "used": [1]}])
+
+    async def gen(system, prompt, **kw):
+        calls["llm"].append(prompt)
+        return next(replies), "stub"
+    agent.llm.generate_json = gen  # restored by the fixture's monkeypatch of the same attribute
+    out = run(agent.ask(P, "How do I change the port?"))
+    assert out["answered"] and "OLLAMA_HOST=0.0.0.0:12345" in calls["llm"][-1]
+
+
+def test_off_topic_questions_are_not_queued(fake):
+    saved, calls = fake
+    saved.append({"bank": P["bank"], "content": "Restart the server.", "tags": ["kind:answer"], "document_id": "a"})
+    calls["reply"] = {"on_topic": False, "answerable": False, "answer": ""}
+    out = run(agent.ask(P, "What's the weather in Paris?"))
+    assert out == {"answered": False, "queued": False, "off_topic": True}
+    assert not db.list_items(P["repo"])

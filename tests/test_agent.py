@@ -89,8 +89,18 @@ def test_on_render_the_visitor_is_cloudflares_header_not_a_forgeable_one(monkeyp
     assert main._visitor_ip(req) == "203.0.113.9"
 
 
-def test_a_site_wide_cap_holds_even_with_a_new_address_each_time(monkeypatch):
+def test_new_addresses_in_one_network_share_a_limit(monkeypatch):
     from app import main
     monkeypatch.setattr(main, "_asks", main.defaultdict(main.deque))
-    hits = [main._rate_limited(f"10.0.0.{i}") for i in range(main.ASK_SITE_LIMIT + 1)]
+    hits = [main._rate_limited(f"203.0.113.{i}") for i in range(main.ASK_LIMIT + 1)]
     assert not any(hits[:-1]) and hits[-1]
+    assert not main._rate_limited("198.51.100.7")  # another network is unaffected
+
+
+def test_wrong_guesses_never_lock_out_the_right_key(monkeypatch):
+    from app import main
+    monkeypatch.setattr(main, "_logins", main.defaultdict(main.deque))
+    with _client(monkeypatch) as c:
+        codes = [c.post("/api/login", json={"key": "guess"}).status_code for _ in range(12)]
+        assert codes[:10] == [401] * 10 and codes[-1] == 429
+        assert c.post("/api/login", json={"key": "s3cret"}).status_code == 200

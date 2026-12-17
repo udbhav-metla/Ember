@@ -79,11 +79,11 @@ main, .nav, .foot { position: relative; z-index: 1; }
   border-radius: var(--radius-card); background: var(--color-paper-2); filter: url(#rough);
 }
 .ask-form label { color: var(--color-ink-2); font-size: var(--text-sm); }
-.ask-form select, .ask-form textarea {
+.ask-form select, .ask-form textarea, .ask-form .field {
   width: 100%; color: var(--color-ink); background: var(--color-paper); border: 1.5px solid var(--color-rule);
   border-radius: 10px 60px 8px 70px / 70px 8px 60px 10px; padding: var(--space-sm) var(--space-md); resize: vertical;
 }
-.ask-form select:focus-visible, .ask-form textarea:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+.ask-form select:focus-visible, .ask-form textarea:focus-visible, .ask-form .field:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
 .ask-form textarea::placeholder { color: var(--color-muted); }
 .ask-form .btn { justify-self: start; margin-top: var(--space-xs); }
 .maintainer > [data-icon] .ico { width: 48px; height: 48px; }

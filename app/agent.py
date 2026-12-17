@@ -10,7 +10,7 @@ import logging
 import re
 from datetime import datetime, timezone
 
-from . import db, llm, memory, sources
+from . import clusters, db, llm, memory, sources
 
 log = logging.getLogger("ember.agent")
 
@@ -73,6 +73,43 @@ def _question(item: dict) -> str:
             f"{_fenced(item['body'])[:2000]}\n</community_question>")
 
 
+_URL = re.compile(r"https?://[^\s)>\]`'\"]+")
+_FENCED = re.compile(r"```[\w-]*\n(.*?)```", re.S)
+_INLINE = re.compile(r"`([^`\n]{3,})`")
+
+
+def _norm(t: str) -> str:
+    return re.sub(r"\s+", " ", t).strip().lower()
+
+
+def fact_check(reply: str, sources: list[str]) -> list[dict]:
+    """Every link and command in a reply, and whether a source (memory, docs, the question) contains it.
+
+    Drafts are told never to invent these; this proves it per item instead of trusting the prompt.
+    """
+    corpus = _norm("\n".join(sources))
+    seen, out = set(), []
+
+    def add(kind, text):
+        key = _norm(text)
+        if key and key not in seen:
+            seen.add(key)
+            out.append({"kind": kind, "text": text.strip(), "ok": key in corpus})
+
+    for url in _URL.findall(reply):
+        add("link", url.rstrip(".,;:"))
+    for block in _FENCED.findall(reply):
+        for line in block.splitlines():
+            line = line.split("  #")[0].split(" # ")[0].strip()
+            if line and not line.startswith("#"):
+                add("command", line)
+    for code in _INLINE.findall(_FENCED.sub("", reply)):
+        # flags, env vars, paths and commands; skip plain words in backticks
+        if any(ch in code for ch in " =/-_.") and not _URL.fullmatch(code):
+            add("command", code)
+    return out
+
+
 def _project_of(item: dict) -> dict:
     return db.get_project(item["project"]) or db.projects()[0]
 
@@ -89,6 +126,14 @@ async def draft(item_id: str, memory_on: bool = True) -> dict:
     facts, voice, playbook = await asyncio.gather(
         memory.recall(p["bank"], f"{item['title']}\n{item['body'][:600]}"),
         memory.mental_model(p["bank"], "voice"), memory.mental_model(p["bank"], "playbook"))
+    # a repeat of a question already answered: that answer leads, read from the database so it's there even
+    # before Hindsight has finished indexing it
+    twin = next((c for c in clusters.group(db.items_full(p["repo"])) if item_id in c["items"]), None)
+    for tid in (twin or {}).get("answered", [])[:2]:
+        r = db.get_reply(tid)
+        if r:
+            facts.insert(0, {"text": f"You already answered this same question: {r['final_text']}",
+                             "type": "experience", "when": "repeat", "id": f"answer:{tid}"})
     numbered = "\n".join(f"{n}. ({f['type']}, {f['when'] or 'undated'}) {f['text']}" for n, f in enumerate(facts, 1))
     prompt = (f"QUESTION\n{_question(item)}\n\n"
               f"MAINTAINER VOICE RULES\n{voice['content'] or 'None learned yet.'}\n\n"
@@ -97,8 +142,10 @@ async def draft(item_id: str, memory_on: bool = True) -> dict:
     data, model = await llm.generate_json(_memory_system(p["name"]), prompt, purpose="chat", max_wait=10)
     used = {int(n) for n in data.get("used", []) if str(n).isdigit()}
     recalled = [{**f, "used": n in used} for n, f in enumerate(facts, 1)]
-    return db.add_draft(item_id, str(data.get("reply", "")).strip(), True, recalled,
-                        str(data.get("note", "")).strip(), model)
+    reply = str(data.get("reply", "")).strip()
+    checks = fact_check(reply, [f["text"] for f in facts] + [voice["content"], playbook["content"], item["title"],
+                                                              item["body"]])
+    return db.add_draft(item_id, reply, True, recalled, str(data.get("note", "")).strip(), model, checks)
 
 
 def edit_ratio(draft_text: str, final_text: str) -> float:
@@ -182,7 +229,9 @@ async def ask(p: dict, question: str, escalate: bool = False) -> dict:
             f"<visitor_question>\n{question}\n</visitor_question>\n\nMAINTAINER-APPROVED NOTES\n{numbered}",
             purpose="chat", max_wait=10)
         text = str(data.get("answer") or "").strip()
-        if data.get("answerable") is True and text:
+        # a public answer may only repeat commands and links the maintainers already gave; anything else goes to them
+        unverified = [c for c in fact_check(text, [f["text"] for f in facts]) if not c["ok"]]
+        if data.get("answerable") is True and text and not unverified:
             used = {int(n) for n in data.get("used", []) if str(n).isdigit()}
             return {"answered": True, "answer": text,
                     "sources": [{"text": f["text"], "when": f["when"]} for n, f in enumerate(facts, 1) if n in used]}

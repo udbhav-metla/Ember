@@ -56,3 +56,9 @@ def test_maintainer_routes_need_the_key(monkeypatch):
         assert c.post("/api/login", json={"key": "s3cret"}).status_code == 200
         assert "s3cret" not in c.cookies.get("ember_admin", "")
         assert c.get("/api/inbox").status_code == 200
+
+
+def test_deployed_without_a_key_stays_locked(monkeypatch):
+    monkeypatch.setenv("EMBER_HOSTS", "ember.example.com")
+    with _client(monkeypatch, key=None) as c:
+        assert c.get("/api/inbox").status_code == 401

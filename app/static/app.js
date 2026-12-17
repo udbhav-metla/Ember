@@ -1,4 +1,7 @@
 import { paintIcons } from "./icons.js";
+import { ICONS, SOURCE_NAME, changed, pct, toast } from "./ui.js";
+import { openReport } from "./report.js";
+import { openBand } from "./band-ui.js";
 import { api, ago, esc, md, safeUrl } from "./util.js";
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -9,49 +12,10 @@ const flare = () => { const b = $("#memory-btn"); b.classList.remove("flare"); v
 const scene = { setCount() {}, recall: flare, learn: flare };
 const shell = $(".shell");
 
-const state = { project: localStorage.getItem("ember.project") || "", projects: [], items: [], status: "new", source: "all", selected: null, detail: null, memory: null, memTab: "voice", polling: null, drafted: false };
+const state = { clusters: [], project: localStorage.getItem("ember.project") || "", projects: [], items: [], status: "new", source: "all", selected: null, detail: null, memory: null, memTab: "voice", polling: null, drafted: false };
 
-const ICONS = {
-  github: '<svg viewBox="0 0 16 16"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>',
-  youtube: '<svg viewBox="0 0 16 16"><path d="M15.67 4.15a2 2 0 00-1.41-1.42C13.02 2.4 8 2.4 8 2.4s-5.02 0-6.26.33A2 2 0 00.33 4.15 21 21 0 000 8a21 21 0 00.33 3.85 2 2 0 001.41 1.42C2.98 13.6 8 13.6 8 13.6s5.02 0 6.26-.33a2 2 0 001.41-1.42A21 21 0 0016 8a21 21 0 00-.33-3.85zM6.4 10.4V5.6L10.56 8 6.4 10.4z"/></svg>',
-  forum: '<svg viewBox="0 0 16 16"><path d="M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z" stroke-linejoin="round"/></svg>',
-  ask: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M6.2 6.3a1.9 1.9 0 113 1.5c-.7.4-1.2.8-1.2 1.6" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><circle cx="8" cy="11.6" r=".8"/></svg>',
-};
-const SOURCE_NAME = { github: "GitHub issue", youtube: "YouTube comment", forum: "Forum thread", ask: "Public page question" };
 // every maintainer API call is scoped to the project being viewed
 const q = (path) => `${path}${path.includes("?") ? "&" : "?"}project_repo=${encodeURIComponent(state.project)}`;
-
-// ---------- helpers ----------
-function toast(text, kind = "good", action) {
-  const el = document.createElement("div");
-  el.className = `toast ${kind}`;
-  el.append(text);
-  if (action) {
-    const b = document.createElement("button");
-    b.type = "button";
-    b.textContent = action.label;
-    b.onclick = () => { action.run(); el.remove(); };
-    el.append(b);
-  }
-  $("#toasts").append(el);
-  setTimeout(() => el.remove(), action ? 8000 : kind === "bad" ? 6500 : 3500);
-}
-
-const pct = (x) => `${Math.round(x * 100)}%`;
-
-// Word-level share of the draft that changed, the same measure the server stores.
-function changed(a, b) {
-  const x = a.trim().split(/\s+/).filter(Boolean), y = b.trim().split(/\s+/).filter(Boolean);
-  if (!x.length && !y.length) return 0;
-  if (x.length * y.length > 400000) return null;
-  let prev = new Array(y.length + 1).fill(0);
-  for (let i = 1; i <= x.length; i++) {
-    const cur = [0];
-    for (let j = 1; j <= y.length; j++) cur[j] = x[i - 1] === y[j - 1] ? prev[j - 1] + 1 : Math.max(prev[j], cur[j - 1]);
-    prev = cur;
-  }
-  return 1 - (2 * prev[y.length]) / (x.length + y.length);
-}
 
 // ---------- guide: the three steps a first-time tester follows ----------
 function renderGuide() {
@@ -80,6 +44,8 @@ function visibleItems() {
   return state.items.filter((i) => i.status === state.status && (state.source === "all" || i.source === state.source));
 }
 
+const clusterOf = (id) => state.clusters.find((c) => c.items.includes(id));
+
 function renderList() {
   const list = $("#item-list");
   const items = visibleItems();
@@ -97,6 +63,7 @@ function renderList() {
       <span class="src ${i.source}" title="${SOURCE_NAME[i.source]}">${ICONS[i.source]}</span>
       <div>
         <div class="item-title">${esc(i.title)}</div>
+        ${i.status === "new" && clusterOf(i.id) ? `<span class="repeat" title="Asked by ${clusterOf(i.id).items.length} people">Asked ${clusterOf(i.id).items.length} times</span>` : ""}
         <div class="item-meta"><span>${esc(i.author)}</span><span>${ago(i.created_at)}</span></div>
       </div>
     </li>`).join("");
@@ -106,6 +73,7 @@ async function loadInbox() {
   const data = await api(q("/api/inbox"));
   state.items = data.items;
   $("#public-link").href = `/ask/${data.repo}`;
+  api(q("/api/clusters")).then((c) => { state.clusters = c.clusters; renderList(); }).catch(() => {});
   renderList();
   return data.items.length;
 }
@@ -189,9 +157,11 @@ function renderQuestion() {
       ${item.url ? `<a href="${esc(safeUrl(item.url))}" target="_blank" rel="noopener">Open original</a>` : ""}
     </div>
     <h2>${esc(item.title)}</h2>
+    ${item.status === "new" && clusterOf(item.id) ? `<p class="note repeat-note"><i data-icon="people"></i><span>${clusterOf(item.id).items.length - 1} other open question${clusterOf(item.id).items.length > 2 ? "s ask" : " asks"} the same thing. Answer this one and Ember opens ${clusterOf(item.id).items.length > 2 ? "them" : "it"} next, drafted from your answer</span></p>` : ""}
     <div class="q-body md" id="q-body">${md(item.body || "No description")}</div>
     <button class="linkish" id="q-more" type="button" hidden>Show full question</button>
     <section class="draft-zone" id="draft-zone"></section>`;
+  paintIcons($("#question"));
   const body = $("#q-body");
   if (body.scrollHeight > 170) {
     $("#q-more").hidden = false;
@@ -199,6 +169,15 @@ function renderQuestion() {
   } else body.classList.add("open");
   if (reply) return renderAnswered(reply);
   renderDraftZone(draft, generic);
+}
+
+function checkList(checks) {
+  if (!checks.length) return "";
+  const bad = checks.filter((c) => !c.ok);
+  return `<details class="checks" ${bad.length ? "open" : ""}>
+    <summary>${bad.length === 1 ? "1 command or link isn't in your past answers or docs. Check it before sending" : bad.length ? `${bad.length} commands or links aren't in your past answers or docs. Check them before sending` : checks.length === 1 ? "The command or link comes from your past answers or docs" : `All ${checks.length} commands and links come from your past answers or docs`}</summary>
+    <ul>${checks.map((c) => `<li class="${c.ok ? "ok" : "unverified"}"><span>${c.ok ? "Found" : "Not found"}</span><code>${esc(c.text)}</code></li>`).join("")}</ul>
+  </details>`;
 }
 
 function renderDraftZone(draft, generic) {
@@ -231,6 +210,7 @@ function renderDraftZone(draft, generic) {
       <button class="linkish" id="redraft-btn" type="button">Draft again</button>
     </div>
     <div id="compare-slot"></div>
+    ${checkList(draft.checks || [])}
     ${draft.recalled.length ? `
     <details class="recalled">
       <summary>Used ${used} of ${draft.recalled.length} recalled memories</summary>
@@ -340,6 +320,9 @@ async function skipCurrent() {
 }
 
 function nextQuestion(fromId) {
+  // a repeat of the question just answered comes first, drafted straight away from the fresh answer
+  const twin = clusterOf(fromId)?.items.find((id) => id !== fromId && state.items.find((i) => i.id === id)?.status === "new");
+  if (twin) { select(twin).then(() => { if (state.selected === twin && !state.detail?.draft) makeDraft(); }); return; }
   const list = state.items.filter((i) => state.source === "all" || i.source === state.source);
   const idx = list.findIndex((i) => i.id === fromId);
   const next = list.slice(idx + 1).concat(list.slice(0, idx)).find((i) => i.status === state.status);
@@ -484,6 +467,9 @@ $("#teach-form").addEventListener("submit", async (e) => {
   } catch (err) { toast(err.message, "bad"); }
   btn.disabled = false;
 });
+
+$("#band-btn").addEventListener("click", () => openBand(state.project));
+$("#report-btn").addEventListener("click", () => openReport(state.project));
 
 // ---------- phones ----------
 function showPanel(name) {

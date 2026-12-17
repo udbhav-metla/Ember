@@ -65,16 +65,26 @@ async def setup(bank: str, name: str) -> None:
     _ready.add(bank)
 
 
+_slots = asyncio.Semaphore(3)
+
+
 async def retain(bank: str, content: str, *, context: str, document_id: str, tags: list[str],
                  when: datetime | None = None) -> bool:
     if not enabled():
         return False
-    try:
-        await client().aretain(bank, content, timestamp=when, context=context, document_id=document_id, tags=tags)
-        return True
-    except Exception as e:
-        log.warning("retain failed: %s", str(e)[:200])
-        return False
+    async with _slots:  # bulk imports would otherwise trip Hindsight's rate limit
+        for attempt in range(4):
+            try:
+                await client().aretain(bank, content, timestamp=when, context=context, document_id=document_id,
+                                       tags=tags)
+                return True
+            except Exception as e:
+                if "429" in str(e)[:40] and attempt < 3:
+                    await asyncio.sleep(2 ** attempt * 2)
+                    continue
+                log.warning("retain failed: %s", str(e)[:120])
+                return False
+    return False
 
 
 def _fact(r) -> dict:

@@ -309,3 +309,43 @@ a.btn { text-decoration: none; color: var(--text-2); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
 }
+
+/* repeats: a question asked by several people */
+.repeat { display: inline-block; margin-top: var(--space-2xs); font-size: 12px; color: var(--amber); border-bottom: 1.5px dashed currentColor; }
+.repeat-note { color: var(--text); }
+.repeat-note i { width: 18px; height: 18px; color: var(--amber); flex: none; align-self: center; }
+
+/* fact check: every command and link in a draft, found in memory or not */
+.checks { margin-top: var(--space-md); }
+.checks summary { cursor: pointer; font-size: 14px; color: var(--text-2); }
+.checks ul { list-style: none; margin: var(--space-xs) 0 0; padding: 0; }
+.checks li { display: grid; grid-template-columns: 80px 1fr; gap: var(--space-xs); padding: var(--space-2xs) 0; border-bottom: 1px dashed var(--line); font-size: 13px; }
+.checks li span { color: var(--muted); }
+.checks li.unverified span { color: var(--color-error); }
+.checks li.unverified code { text-decoration: underline wavy var(--color-error); text-underline-offset: 3px; }
+.checks code { overflow-wrap: anywhere; }
+
+/* report and Band dialogs */
+.dialog.wide { width: min(680px, calc(100% - 32px)); max-height: calc(100dvh - 48px); overflow: auto; }
+.dialog h3 { font-size: 20px; margin-top: var(--space-md); }
+.report-chart { width: 100%; height: auto; display: block; margin: var(--space-xs) 0; }
+.report-chart .grid { stroke: var(--line); stroke-dasharray: 3 4; }
+.report-chart .axis { fill: var(--muted); font: 11px var(--body); }
+.report-chart .line { fill: none; stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; filter: url(#rough); }
+.report-chart .line.mem { stroke: var(--amber); }
+.report-chart .line.gen { stroke: var(--muted); stroke-dasharray: 6 5; }
+.report-chart .dot { stroke: var(--color-paper-2); stroke-width: 2; }
+.report-chart .dot.mem { fill: var(--amber); }
+.report-chart .dot.gen { fill: var(--muted); }
+.legend { display: flex; gap: var(--space-md); font-size: 13px; color: var(--text-2); }
+.legend .key::before { content: ""; display: inline-block; width: 20px; height: 0; margin-right: var(--space-2xs); vertical-align: middle; border-top: 2.5px solid var(--amber); }
+.legend .key.gen::before { border-top: 2.5px dashed var(--muted); }
+.report-figs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-sm); margin: var(--space-sm) 0 0; }
+.report-figs dt { font-size: 13px; color: var(--muted); }
+.report-figs dd { margin: 0; font: 32px/1.1 var(--display); color: var(--text); font-variant-numeric: tabular-nums; }
+.report-figs div:nth-child(2) dd { color: var(--amber); }
+.band-preview { white-space: pre-wrap; font: 13px/1.5 var(--body); font-variation-settings: "MONO" 1; padding: var(--space-sm); border: 1.5px dashed var(--line-2); border-radius: var(--r-card); color: var(--text-2); max-height: 260px; overflow: auto; }
+.band-rooms { font-size: 13px; padding-left: var(--space-md); }
+.band-setup { color: var(--text-2); }
+#report-btn { margin-top: var(--space-xs); }
+@media (max-width: 560px) { .report-figs { grid-template-columns: 1fr; } }

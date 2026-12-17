@@ -14,7 +14,9 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import agent, config, db, llm, memory, sources
+import json
+
+from . import agent, band, clusters, config, db, llm, memory, sources
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
 STATIC = config.ROOT / "app" / "static"
@@ -35,6 +37,8 @@ async def lifespan(_app):
         _background(memory.setup(p["bank"], p["name"]))
         if not db.list_items(p["repo"]):
             _background(agent.sync(p))
+    for r in db.unlearned():  # learning survives a restart
+        _background(agent.learn(r["id"], r["item_id"], r["draft_text"], r["final_text"]))
     yield
 
 
@@ -56,7 +60,7 @@ async def same_origin_writes(request: Request, call_next):
 
 # ---------- maintainer access ----------
 MAINTAINER_PREFIXES = ("/api/inbox", "/api/sync", "/api/items", "/api/memory", "/api/teach", "/api/import-docs",
-                       "/api/health")
+                       "/api/health", "/api/clusters", "/api/band", "/api/report")
 COOKIE = "ember_admin"
 LOOPBACK = {"127.0.0.1", "::1", "localhost"}
 
@@ -68,6 +72,8 @@ def _token(key: str) -> str:
 def _is_maintainer(request: Request) -> bool:
     if config.ADMIN_KEY:
         return hmac.compare_digest(request.cookies.get(COOKIE, ""), _token(config.ADMIN_KEY))
+    if config.env("EMBER_HOSTS"):
+        return False  # deployed without a key: behind a proxy every visitor can look local, so lock it
     return bool(request.client) and request.client.host in LOOPBACK  # no key: this machine only
 
 
@@ -198,6 +204,40 @@ async def sync(project_repo: str | None = None):
     return await agent.sync(project(project_repo))
 
 
+@app.get("/api/clusters")
+def get_clusters(project_repo: str | None = None):
+    return {"clusters": clusters.group(db.items_full(project(project_repo)["repo"]))}
+
+
+def _digest(p: dict) -> str:
+    items = db.items_full(p["repo"])
+    return band.digest(p["repo"], [i for i in items if i["status"] == "new"], clusters.group(items),
+                       [i for i in items if i["status"] == "new" and i["source"] == "ask"])
+
+
+@app.get("/api/band")
+async def band_state(project_repo: str | None = None):
+    st = await band.status()
+    return {**st, "rooms": await band.rooms() if not st["ready"] else [], "preview": _digest(project(project_repo))}
+
+
+@app.post("/api/band/digest")
+async def band_digest(project_repo: str | None = None):
+    out = await band.post(_digest(project(project_repo)))
+    if not out["posted"]:
+        raise HTTPException(503, f"Couldn't post to Band: {out['reason']}")
+    return out
+
+
+@app.get("/api/report")
+def report(project_repo: str | None = None):
+    """The learning report: the scripted demo run (if any) beside this maintainer's real answers."""
+    p = project(project_repo)
+    run = config.ROOT / "data" / f"learning-{p['repo'].replace('/', '__')}.json"
+    return {"demo": json.loads(run.read_text(encoding="utf-8")) if run.exists() else None,
+            "replies": db.replies(p["repo"])}
+
+
 @app.get("/api/items/{item_id}")
 def item(item_id: str):
     it = db.get_item(item_id)
@@ -291,7 +331,11 @@ async def ask(body: AskIn, request: Request):
     if _rate_limited(request.client.host if request.client else "?"):
         raise HTTPException(429, "That's a lot of questions at once. Try again in a few minutes.")
     try:
-        return await agent.ask(p, body.question, body.escalate)
+        out = await agent.ask(p, body.question, body.escalate)
+        if out.get("queued") and band.enabled():  # tell the team where they already work
+            _background(band.post(f"New public question for {p['repo']} is waiting in Ember: "
+                                  f"{body.question.splitlines()[0][:140]}"))
+        return out
     except llm.LLMError:
         raise HTTPException(503, "Answers are busy right now. Try again in a minute.")
 

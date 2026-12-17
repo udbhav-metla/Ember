@@ -40,6 +40,8 @@ def conn():
 def init() -> None:
     with conn() as c:
         c.executescript(SCHEMA)
+        if "checks" not in {r["name"] for r in c.execute("PRAGMA table_info(drafts)")}:
+            c.execute("ALTER TABLE drafts ADD COLUMN checks TEXT DEFAULT '[]'")
         if "project" not in {r["name"] for r in c.execute("PRAGMA table_info(items)")}:
             c.execute("ALTER TABLE items ADD COLUMN project TEXT")  # databases from before multi-project
         c.execute("UPDATE items SET project=? WHERE project IS NULL", (config.REPO,))
@@ -69,7 +71,7 @@ def _row(r) -> dict | None:
     if r is None:
         return None
     d = dict(r)
-    for k in ("meta", "recalled"):
+    for k in ("meta", "recalled", "checks"):
         if k in d and isinstance(d[k], str):
             d[k] = json.loads(d[k] or "null")
     return d
@@ -106,11 +108,13 @@ def set_status(item_id: str, status: str) -> None:
         c.execute("UPDATE items SET status=? WHERE id=?", (status, item_id))
 
 
-def add_draft(item_id: str, text: str, memory_on: bool, recalled: list, note: str, model: str) -> dict:
+def add_draft(item_id: str, text: str, memory_on: bool, recalled: list, note: str, model: str,
+              checks: list | None = None) -> dict:
     with conn() as c:
-        cur = c.execute("INSERT INTO drafts (item_id, text, memory_on, recalled, note, model, created_at)"
-                        " VALUES (?,?,?,?,?,?,?)",
-                        (item_id, text, int(memory_on), json.dumps(recalled), note, model, time.time()))
+        cur = c.execute("INSERT INTO drafts (item_id, text, memory_on, recalled, note, model, created_at, checks)"
+                        " VALUES (?,?,?,?,?,?,?,?)",
+                        (item_id, text, int(memory_on), json.dumps(recalled), note, model, time.time(),
+                         json.dumps(checks or [])))
         return _row(c.execute("SELECT * FROM drafts WHERE id=?", (cur.lastrowid,)).fetchone())
 
 
@@ -154,3 +158,18 @@ def public_answers(project: str, limit: int = 20) -> list[dict]:
                          " AND r.id IN (SELECT max(id) FROM replies GROUP BY item_id)"
                          " ORDER BY r.sent_at DESC LIMIT ?", (project, limit)).fetchall()
     return [dict(r) for r in rows]
+
+
+def unlearned() -> list[dict]:
+    """Answers whose lesson never got written (the server stopped mid-learn); retried at startup."""
+    with conn() as c:
+        rows = c.execute("SELECT id, item_id, draft_text, final_text FROM replies WHERE lesson IS NULL").fetchall()
+    return [dict(r) for r in rows]
+
+
+def items_full(project: str) -> list[dict]:
+    with conn() as c:
+        rows = c.execute("SELECT id, title, substr(body,1,600) AS body, status, source FROM items WHERE project=?",
+                         (project,)).fetchall()
+    return [dict(r) for r in rows]
+

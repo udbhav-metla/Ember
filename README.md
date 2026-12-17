@@ -24,14 +24,34 @@ Then it goes one step further: a **public Ask page** per project answers people 
 4. **Edit and answer.** You fix anything that doesn't sound like you. A live meter shows how much of the draft you changed. Ember never posts anything itself; you copy the reply into the original thread.
 5. **Learn.** When you mark a question answered, Ember works out what your edit says about your style ("keep replies short, lead with the command"), saves both the answer and that lesson to Hindsight, and refreshes the two mental models.
 
-The **learning curve** in the memory drawer plots how much you changed each draft. As Ember learns, the line falls.
+The **learning curve** in the memory drawer plots how much you changed each draft. As Ember learns, the line falls. **Open the memory report** puts it beside a scripted run (below) that measures memory against no memory on the same questions.
+
+### Asked more than once
+
+Ember groups open questions that ask the same thing (word overlap, no model call). The inbox marks them "Asked 3 times". Answer one, and Ember opens the next one in the group already drafted, with your answer to its twin at the top of the draft's memories.
+
+### Every command and link is checked
+
+Each draft lists every command and link in it and whether your past answers, docs or the question itself contain it. Anything not found is underlined in red, so a made-up flag or URL is caught before you send. The public Ask page goes further: if an answer contains a command or link the maintainers never gave, it isn't shown, and the question goes to the inbox instead.
+
+### Band
+
+Ember posts to your team's Band room through the Band desktop CLI (`band room send`): a digest of open questions and repeats when you press **Band** in the top bar, and a note whenever the public Ask page sends a question to the inbox. Set `EMBER_BAND_ROOM` to a room id from `band room list` (and `EMBER_BAND_MENTION` to a participant id if your room needs a mention). Without it, the Band dialog shows the digest and your rooms so you can pick one.
+
+### Proving it learns
+
+```powershell
+$env:EMBER_DB="data/demo.db"; $env:EMBER_BANK_ID="EMBER-DEMO-1"; .venv\Scripts\python -u scripts\learning_demo.py -n 10
+```
+
+A scripted maintainer with fixed habits (no greetings or sign-offs, no headings, under 90 words) answers 10 real issues. Each round drafts with memory and without, measures how much each needed changing, then answers and lets Ember learn. Use a fresh bank id each run so earlier runs don't help. The result appears in the memory report.
 
 ## How Hindsight memory is used
 
 | Hindsight feature | What Ember uses it for |
 |---|---|
-| Banks | One bank per project (`EMBER` for Ollama, `EMBER-OWNER-REPO` for projects you add), so projects never mix. |
-| `retain` | Saves every answered question with your final reply (`kind:answer`), the editing lesson (`kind:style`), notes you teach it (`kind:note`) and the project's FAQ or README (`kind:faq`). |
+| Banks | One bank per project (`EMBER` for Ollama, `EMBER-GH<GitHub repo id>` for projects you add), so projects never mix. |
+| `retain` | Saves your final reply (`kind:answer`), the question that prompted it (`kind:question`, private), the editing lesson (`kind:style`), notes you teach it (`kind:note`) and the project's FAQ or README (`kind:faq`). Saves retry on rate limits, and answers whose learning was cut off by a restart are learned again at startup. |
 | `recall` | Before each draft, finds the memories that match the new question. The UI lists which ones were recalled and which the draft actually used. |
 | Tag-scoped `recall` | The public Ask page recalls only `kind:answer`, `kind:faq` and `kind:note`, so strangers are answered from what the maintainer approved, never from private style lessons. |
 | Mental models | `voice` holds your writing rules, learned from your edits. `playbook` holds recurring problems and the fixes you give. Both refresh after each answer and appear in the memory panel. |
@@ -83,11 +103,15 @@ app/
   agent.py     drafting with recall, learning from edits
   memory.py    Hindsight bank, recall, retain, mental models
   sources.py   GitHub, YouTube and forum adapters
+  clusters.py  groups questions that ask the same thing
+  band.py      Band desktop digest and notifications
   llm.py       Groq / Gemini with failover
   db.py        SQLite inbox and reply history
   static/      landing (walkthrough in landing.js), inbox (index.html, app.js), public Ask page (ask.*),
-               shared tokens in site/, drawn icons in icons.js
-tests/
+               shared tokens in site/, drawn icons in icons.js, memory report (report.js), Band dialog (band-ui.js)
+scripts/learning_demo.py   measures memory against no memory
+tests/                     run in CI on every push (.github/workflows/test.yml)
+Dockerfile
 ```
 
 ## Limits
@@ -99,6 +123,15 @@ tests/
 - The public Ask page recalls only the maintainer's own answers, docs and notes. The community question that prompted an answer is stored separately and never shown to the public.
 - The public Ask page is limited to 8 questions per visitor every 10 minutes, counted in memory on one server.
 - Ask-page answers are AI-written from approved replies; the footer tells readers to check commands before running them.
+
+## Deploy
+
+```powershell
+docker build -t ember .
+docker run -p 8765:8765 --env-file ..\.env -e EMBER_ADMIN_KEY=<long random key> -e EMBER_HOSTS=ember.example.com -v ember-data:/srv/data ember
+```
+
+With `EMBER_HOSTS` set and no `EMBER_ADMIN_KEY`, the inbox stays locked for everyone, because behind a proxy every visitor can look local. The Band digest needs the Band desktop app, so it works where Ember runs next to it, not inside the container.
 
 ## Tests
 

@@ -34,6 +34,10 @@
         <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M16 10a6 6 0 1 1-1.76-4.24M16 3.5V6.5h-3"/></svg>
         <span>Refresh</span>
       </button>
+      <button class="btn quiet" id="band-btn" type="button" title="Post the inbox digest to your Band room">
+        <i data-icon="people"></i>
+        <span>Band</span>
+      </button>
       <button class="btn memory-btn" id="memory-btn" type="button" aria-expanded="false" aria-controls="panel-memory">
         <i data-icon="idea"></i>
         <span id="memory-count">Memory</span>
@@ -110,6 +114,7 @@
       <h3>How much you changed each draft</h3>
       <p id="curve-summary">Answer a few questions to see this fall</p>
       <svg id="curve" viewBox="0 0 320 110" role="img" aria-label="Share of each draft you changed"></svg>
+      <button class="linkish" id="report-btn" type="button">Open the memory report</button>
     </section>
     <div class="tabs" role="tablist" aria-label="Memory views">
       <button role="tab" type="button" id="tab-voice" aria-selected="true" aria-controls="mem-view">Your voice</button>
@@ -146,6 +151,8 @@
     </div>
   </form>
 </dialog>
+
+<dialog id="panel-dialog" class="dialog wide" aria-label="Details"></dialog>
 
 <div class="toasts" id="toasts" role="status" aria-live="polite"></div>
 

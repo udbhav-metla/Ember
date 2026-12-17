@@ -87,3 +87,10 @@ def test_on_render_the_visitor_is_cloudflares_header_not_a_forgeable_one(monkeyp
     req = type("R", (), {"headers": {"x-forwarded-for": "6.6.6.6, 10.0.0.1", "cf-connecting-ip": "203.0.113.9"},
                          "client": None})()
     assert main._visitor_ip(req) == "203.0.113.9"
+
+
+def test_a_site_wide_cap_holds_even_with_a_new_address_each_time(monkeypatch):
+    from app import main
+    monkeypatch.setattr(main, "_asks", main.defaultdict(main.deque))
+    hits = [main._rate_limited(f"10.0.0.{i}") for i in range(main.ASK_SITE_LIMIT + 1)]
+    assert not any(hits[:-1]) and hits[-1]

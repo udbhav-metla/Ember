@@ -2,6 +2,7 @@
 import asyncio
 import hashlib
 import hmac
+import ipaddress
 import logging
 import re
 import time
@@ -137,13 +138,9 @@ def login_page():
 
 @app.post("/api/login")
 def login(body: LoginIn, request: Request):
-    ip = _visitor_ip(request)
-    q, now = _logins[ip], time.time()
-    while q and now - q[0] > 600:
-        q.popleft()
-    if len(q) >= 10:
+    # per visitor, and for the whole site in case addresses are spoofed (the key itself is far too long to guess)
+    if _limited(_logins, _visitor_ip(request), 10, 50, 600):
         raise HTTPException(429, "Too many tries. Wait ten minutes.")
-    q.append(now)
     if not config.ADMIN_KEY:
         raise HTTPException(400, "No maintainer key is set on this server. Set EMBER_ADMIN_KEY, or open it on this machine.")
     if not hmac.compare_digest(body.key, config.ADMIN_KEY):
@@ -311,25 +308,37 @@ async def import_docs(project_repo: str | None = None):
 
 # ---------- public Ask page ----------
 _asks: dict[str, deque] = defaultdict(deque)
-ASK_LIMIT, ASK_WINDOW = 8, 600  # questions per visitor per 10 minutes
+ASK_LIMIT, ASK_SITE_LIMIT, ASK_WINDOW = 8, 200, 600  # per visitor, and for everyone, per 10 minutes
+
+
+def _limited(buckets: dict, ip: str, per_ip: int, site_wide: int, window: float) -> bool:
+    """Counts this request against the visitor and against the whole site. The site-wide cap holds even if
+    someone fakes a new address on every request, so it also bounds what strangers can spend on the models."""
+    # shortcut: in-memory per-process limits; move to a shared store if Ember runs on several servers
+    now = time.time()
+    checks = ((buckets[ip], per_ip), (buckets["*site*"], site_wide))
+    for q, _ in checks:
+        while q and now - q[0] > window:
+            q.popleft()
+    if any(len(q) >= cap for q, cap in checks):
+        return True
+    for q, _ in checks:
+        q.append(now)
+    return False
 
 
 def _rate_limited(ip: str) -> bool:
-    # shortcut: in-memory per-process limit; move to a shared store if Ember runs on several servers
-    q, now = _asks[ip], time.time()
-    while q and now - q[0] > ASK_WINDOW:
-        q.popleft()
-    if len(q) >= ASK_LIMIT:
-        return True
-    q.append(now)
-    return False
+    return _limited(_asks, ip, ASK_LIMIT, ASK_SITE_LIMIT, ASK_WINDOW)
 
 
 def _visitor_ip(request: Request) -> str:
     # Render's public services sit behind Cloudflare, which overwrites CF-Connecting-IP with the real visitor
     # on every request; X-Forwarded-For is passed through unfiltered, so a visitor could forge it.
     if config.env("RENDER") and request.headers.get("cf-connecting-ip"):
-        return request.headers["cf-connecting-ip"].strip()
+        try:
+            return str(ipaddress.ip_address(request.headers["cf-connecting-ip"].strip()))
+        except ValueError:
+            pass  # not an address: fall back, and the site-wide limits still apply
     return request.client.host if request.client else "?"
 
 

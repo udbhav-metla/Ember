@@ -1,0 +1,53 @@
+/* Hallmark · shape: one question, one answer sheet · genre: playful · theme: custom · job: try · idea: "the ember answers from what the maintainers already said, and says when it can't" · vibe: "white ink on a blueprint, one warm ember"
+ * paper: oklch(33% 0.085 258) · accent: oklch(77% 0.155 52) · display: Architects Daughter · body: Recursive casual · hero: the question box itself · nav: edge-aligned wordmark, one link, one action · footer: two lines · imagery: none · signature: the answer sheet that names the past replies it came from
+ * axes: mid/hand-script/warm · posture: blueprint · contrast: pass · fold: pass · v2.0.0 */
+/* Hallmark · pre-emit critique: P4 H3 E4 S3 R4 V4 · weakest: H, the head is plain on purpose so the question box leads */
+@import url("./site/tokens.css");
+
+.ask { display: grid; gap: var(--space-xl); max-width: 52rem; padding-block: var(--space-2xl) var(--section-gap-s); }
+.ask-head { display: grid; gap: var(--space-sm); }
+.ask-head h1 { font-size: var(--text-display-s); font-weight: 400; line-height: 1.05; }
+.form-row { display: flex; align-items: center; gap: var(--space-md); flex-wrap: wrap; margin-top: var(--space-xs); }
+.form-row .btn { margin-top: 0; }
+.hint { color: var(--color-muted); font-size: var(--text-sm); }
+
+/* the answer sheet: drawn border, the ember's colour marks that memory wrote it */
+.result { position: relative; display: grid; gap: var(--space-md); padding: var(--space-xl); isolation: isolate; }
+.result::before {
+  content: ""; position: absolute; inset: 0; z-index: -1; border: 2px solid var(--color-accent);
+  border-radius: var(--radius-card); background: var(--color-paper-2); filter: url(#rough);
+}
+.result.queued::before { border-color: var(--color-rule); }
+.result-head { display: flex; align-items: center; gap: var(--space-sm); }
+.result-head .ico { width: 40px; height: 40px; color: var(--color-accent); }
+.result.queued .result-head .ico { color: var(--color-ink-2); }
+.result-head h2 { font-size: var(--text-xl); font-weight: 400; }
+.result p.note { color: var(--color-ink-2); }
+.result details { color: var(--color-ink-2); font-size: var(--text-sm); }
+.result summary { cursor: pointer; width: fit-content; }
+.result summary:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+.result details ul { margin: var(--space-xs) 0 0; padding-left: 1.2em; display: grid; gap: var(--space-xs); }
+.result .btn { justify-self: start; }
+
+.md { font-size: var(--text-md); line-height: 1.6; }
+.md p, .md ul, .md ol { margin: 0 0 0.75em; }
+.md ul, .md ol { padding-left: 1.3em; }
+.md h4 { font: 600 var(--text-md) var(--font-body); margin: 1em 0 0.4em; }
+.md code { font-family: var(--font-mono); font-variation-settings: "MONO" 1; font-size: 0.92em; padding: 1px 5px; border-radius: 4px; background: color-mix(in oklab, var(--color-ink) 10%, transparent); }
+.md pre { margin: 0 0 0.75em; padding: var(--space-sm) var(--space-md); background: var(--color-paper); border: 1px dashed var(--color-rule); border-radius: 8px; overflow-x: auto; }
+.md pre code { background: none; padding: 0; }
+.md a { color: var(--color-focus); }
+
+/* past answers, one drawn rule between each */
+.answered { display: grid; gap: var(--space-md); padding-top: var(--space-xl); }
+.answered h2 { font-size: var(--text-2xl); font-weight: 400; }
+.answered-list { list-style: none; margin: 0; padding: 0; display: grid; }
+.answered-list li { border-top: 1.5px dashed var(--color-rule); padding-block: var(--space-md); }
+.answered-list summary { cursor: pointer; display: flex; gap: var(--space-sm); align-items: baseline; justify-content: space-between; font-size: var(--text-lg); }
+.answered-list summary:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+.answered-list summary small { color: var(--color-muted); font-size: var(--text-sm); white-space: nowrap; }
+.answered-list .md { padding-top: var(--space-sm); color: var(--color-ink-2); }
+.empty { color: var(--color-muted); }
+
+.spin { animation: turn 1.2s linear infinite; }
+@keyframes turn { to { transform: rotate(360deg); } }

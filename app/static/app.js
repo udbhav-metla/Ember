@@ -1,31 +1,27 @@
-import { createScene } from "./scene.js";
+import { paintIcons } from "./icons.js";
+import { api, ago, esc, md, safeUrl } from "./util.js";
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
-const scene = createScene($("#scene"));
+paintIcons();
+// memory feedback: the drawn ember in the top bar flares when memory is used or grows
+const flare = () => { const b = $("#memory-btn"); b.classList.remove("flare"); void b.offsetWidth; b.classList.add("flare"); };
+const scene = { setCount() {}, recall: flare, learn: flare };
 const shell = $(".shell");
 
-const state = { items: [], status: "new", source: "all", selected: null, detail: null, memory: null, memTab: "voice", polling: null, drafted: false };
+const state = { project: localStorage.getItem("ember.project") || "", projects: [], items: [], status: "new", source: "all", selected: null, detail: null, memory: null, memTab: "voice", polling: null, drafted: false };
 
 const ICONS = {
   github: '<svg viewBox="0 0 16 16"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>',
   youtube: '<svg viewBox="0 0 16 16"><path d="M15.67 4.15a2 2 0 00-1.41-1.42C13.02 2.4 8 2.4 8 2.4s-5.02 0-6.26.33A2 2 0 00.33 4.15 21 21 0 000 8a21 21 0 00.33 3.85 2 2 0 001.41 1.42C2.98 13.6 8 13.6 8 13.6s5.02 0 6.26-.33a2 2 0 001.41-1.42A21 21 0 0016 8a21 21 0 00-.33-3.85zM6.4 10.4V5.6L10.56 8 6.4 10.4z"/></svg>',
   forum: '<svg viewBox="0 0 16 16"><path d="M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z" stroke-linejoin="round"/></svg>',
+  ask: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M6.2 6.3a1.9 1.9 0 113 1.5c-.7.4-1.2.8-1.2 1.6" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><circle cx="8" cy="11.6" r=".8"/></svg>',
 };
-const SOURCE_NAME = { github: "GitHub issue", youtube: "YouTube comment", forum: "Forum thread" };
+const SOURCE_NAME = { github: "GitHub issue", youtube: "YouTube comment", forum: "Forum thread", ask: "Public page question" };
+// every maintainer API call is scoped to the project being viewed
+const q = (path) => `${path}${path.includes("?") ? "&" : "?"}project_repo=${encodeURIComponent(state.project)}`;
 
 // ---------- helpers ----------
-async function api(path, opts = {}) {
-  const res = await fetch(path, {
-    ...opts,
-    headers: { "Content-Type": "application/json" },
-    body: opts.body ? JSON.stringify(opts.body) : undefined,
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.detail?.[0]?.msg || data.detail || `Request failed (${res.status})`);
-  return data;
-}
-
 function toast(text, kind = "good", action) {
   const el = document.createElement("div");
   el.className = `toast ${kind}`;
@@ -41,51 +37,7 @@ function toast(text, kind = "good", action) {
   setTimeout(() => el.remove(), action ? 8000 : kind === "bad" ? 6500 : 3500);
 }
 
-const safeUrl = (u) => (/^https?:\/\//i.test(u || "") ? u : "#");
-const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const pct = (x) => `${Math.round(x * 100)}%`;
-
-function ago(iso) {
-  const t = Date.parse(iso);
-  if (!t) return "";
-  const s = (Date.now() - t) / 1000;
-  if (s < 3600) return `${Math.max(1, Math.round(s / 60))}m ago`;
-  if (s < 86400) return `${Math.round(s / 3600)}h ago`;
-  if (s < 86400 * 30) return `${Math.round(s / 86400)}d ago`;
-  return new Date(t).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
-}
-
-// Small, safe markdown: escape first, then add code, emphasis, links and lists.
-function md(src) {
-  const blocks = [];
-  const text = esc(src || "").replace(/```[\w-]*\n?([\s\S]*?)```/g, (_, code) => {
-    blocks.push(`<pre><code>${code.replace(/\n$/, "")}</code></pre>`);
-    return `\u0000${blocks.length - 1}\u0000`;
-  });
-  const inline = (s) => s
-    .replace(/`([^`]+)`/g, "<code>$1</code>")
-    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
-    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>')
-    .replace(/(^|\s)(https?:\/\/[^\s<]+)/g, '$1<a href="$2" target="_blank" rel="noopener">$2</a>');
-  const out = [];
-  let list = null;
-  for (const line of text.split("\n")) {
-    const m = line.match(/^\s*(?:[-*•]|(\d+)\.)\s+(.*)$/);
-    if (m) {
-      const type = m[1] ? "ol" : "ul";
-      if (list !== type) { if (list) out.push(`</${list}>`); out.push(`<${type}>`); list = type; }
-      out.push(`<li>${inline(m[2])}</li>`);
-      continue;
-    }
-    if (list) { out.push(`</${list}>`); list = null; }
-    const h = line.match(/^#{1,6}\s+(.*)$/);
-    if (h) out.push(`<h4>${inline(h[1])}</h4>`);
-    else if (/^\u0000\d+\u0000$/.test(line.trim())) out.push(line.trim());
-    else if (line.trim()) out.push(`<p>${inline(line)}</p>`);
-  }
-  if (list) out.push(`</${list}>`);
-  return out.join("").replace(/\u0000(\d+)\u0000/g, (_, i) => blocks[i]);
-}
 
 // Word-level share of the draft that changed, the same measure the server stores.
 function changed(a, b) {
@@ -151,13 +103,54 @@ function renderList() {
 }
 
 async function loadInbox() {
-  const data = await api("/api/inbox");
+  const data = await api(q("/api/inbox"));
   state.items = data.items;
-  $("#repo-link").textContent = data.repo;
-  $("#repo-link").href = `https://github.com/${data.repo}`;
+  $("#public-link").href = `/ask/${data.repo}`;
   renderList();
   return data.items.length;
 }
+
+async function loadProjects() {
+  const data = await api("/api/projects");
+  state.projects = data.projects;
+  if (!data.projects.some((p) => p.repo === state.project)) state.project = data.default;
+  $("#project").innerHTML = data.projects.map((p) => `<option value="${esc(p.repo)}">${esc(p.repo)}</option>`).join("")
+    + '<option value="__add">Add a project</option>';
+  $("#project").value = state.project;
+}
+
+async function switchProject(repo) {
+  state.project = repo;
+  localStorage.setItem("ember.project", repo);
+  $("#project").value = repo;
+  state.items = []; state.selected = null; state.detail = null; state.drafted = false; state.memory = null;
+  $("#question").hidden = true; $("#guide").hidden = false;
+  const faq = $("#faq-btn");
+  faq.disabled = false; faq.classList.remove("done"); faq.textContent = "Import docs";
+  renderList();
+  await loadMemory();
+  for (let i = 0; i < 20 && !(await loadInbox()); i++) await new Promise((r) => setTimeout(r, 2500)); // new projects fetch in the background
+}
+
+$("#project").addEventListener("change", (e) => {
+  if (e.target.value === "__add") { e.target.value = state.project; $("#project-dialog").showModal(); $("#project-repo").focus(); return; }
+  switchProject(e.target.value);
+});
+$("#project-form").addEventListener("submit", async (e) => {
+  if (e.submitter?.value !== "save") return;
+  e.preventDefault();
+  const btn = $("#project-save");
+  btn.disabled = true;
+  try {
+    const p = await api("/api/projects", { method: "POST", body: { repo: $("#project-repo").value.trim() } });
+    $("#project-dialog").close();
+    $("#project-repo").value = "";
+    await loadProjects();
+    toast(`Added ${p.repo}. Fetching its questions`);
+    switchProject(p.repo);
+  } catch (err) { toast(err.message, "bad"); }
+  btn.disabled = false;
+});
 
 $("#item-list").addEventListener("click", (e) => {
   const li = e.target.closest(".item");
@@ -193,7 +186,7 @@ function renderQuestion() {
   $("#question").innerHTML = `
     <div class="q-meta">
       <span>${SOURCE_NAME[item.source]}${where} by <b>${esc(item.author)}</b>, ${ago(item.created_at)}</span>
-      <a href="${esc(safeUrl(item.url))}" target="_blank" rel="noopener">Open original</a>
+      ${item.url ? `<a href="${esc(safeUrl(item.url))}" target="_blank" rel="noopener">Open original</a>` : ""}
     </div>
     <h2>${esc(item.title)}</h2>
     <div class="q-body md" id="q-body">${md(item.body || "No description")}</div>
@@ -366,7 +359,7 @@ $("#memory-close").addEventListener("click", () => { setMemory(false); $("#memor
 
 async function loadMemory() {
   try {
-    state.memory = await api("/api/memory");
+    state.memory = await api(q("/api/memory"));
   } catch {
     $("#memory-count").textContent = "Memory offline";
     return;
@@ -450,7 +443,7 @@ $("#sync-btn").addEventListener("click", async () => {
   const btn = $("#sync-btn");
   btn.disabled = true; btn.classList.add("spin");
   try {
-    const out = await api("/api/sync", { method: "POST" });
+    const out = await api(q("/api/sync"), { method: "POST" });
     await loadInbox();
     const failed = Object.entries(out.sources).filter(([, v]) => !v.ok).map(([k]) => k);
     toast(out.added ? `${out.added} new questions` : "No new questions");
@@ -463,14 +456,14 @@ $("#faq-btn").addEventListener("click", async () => {
   const btn = $("#faq-btn");
   btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> Importing';
   try {
-    const out = await api("/api/import-faq", { method: "POST" });
-    toast(`Imported ${out.imported} FAQ answers`);
+    const out = await api(q("/api/import-docs"), { method: "POST" });
+    toast(out.imported ? `Imported ${out.imported} sections of the docs` : "No FAQ or README found for this project");
     scene.learn(Math.min(out.imported, 30));
     await loadMemory();
     startLearningPoll();
   } catch (err) {
     toast(err.message, "bad");
-    btn.disabled = false; btn.textContent = "Import FAQ";
+    btn.disabled = false; btn.textContent = "Import docs";
   }
 });
 
@@ -482,7 +475,7 @@ $("#teach-form").addEventListener("submit", async (e) => {
   const btn = $("#teach-save");
   btn.disabled = true;
   try {
-    await api("/api/teach", { method: "POST", body: { text: $("#teach-text").value.trim() } });
+    await api(q("/api/teach"), { method: "POST", body: { text: $("#teach-text").value.trim() } });
     $("#teach-text").value = "";
     dialog.close();
     toast("Saved to memory");
@@ -505,7 +498,7 @@ addEventListener("keydown", (e) => {
   if (e.key === "Escape" && shell.classList.contains("show-memory")) { setMemory(false); return; }
   const typing = /TEXTAREA|INPUT|SELECT/.test(document.activeElement?.tagName);
   if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && $("#editor")) { e.preventDefault(); answerCurrent(); return; }
-  if (typing || dialog.open || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (typing || dialog.open || $("#project-dialog").open || e.ctrlKey || e.metaKey || e.altKey) return;
   const items = visibleItems();
   const idx = items.findIndex((i) => i.id === state.selected);
   const move = (n) => { if (n) { e.preventDefault(); select(n.id); $(`.item[data-id="${CSS.escape(n.id)}"]`)?.scrollIntoView({ block: "nearest" }); } };
@@ -516,10 +509,10 @@ addEventListener("keydown", (e) => {
 
 // ---------- boot ----------
 renderList();
-loadMemory();
 (async function boot() {
   try {
-    for (let i = 0; i < 15 && !(await loadInbox()); i++) await new Promise((r) => setTimeout(r, 2000)); // first run fetches in the background
+    await loadProjects();
+    await switchProject(state.project);
   } catch (e) { toast(`Couldn't load the inbox: ${e.message}`, "bad"); }
 })();
 setInterval(loadMemory, 60000);

@@ -326,11 +326,10 @@ def _rate_limited(ip: str) -> bool:
 
 
 def _visitor_ip(request: Request) -> str:
-    # On Render every request arrives from its proxy, which appends the real client address last;
-    # earlier entries come from the client and can be forged, so only the last one counts.
-    # shortcut: assumes one proxy hop; revisit if a CDN is put in front of Render
-    if config.env("RENDER") and request.headers.get("x-forwarded-for"):
-        return request.headers["x-forwarded-for"].split(",")[-1].strip()
+    # Render's public services sit behind Cloudflare, which overwrites CF-Connecting-IP with the real visitor
+    # on every request; X-Forwarded-For is passed through unfiltered, so a visitor could forge it.
+    if config.env("RENDER") and request.headers.get("cf-connecting-ip"):
+        return request.headers["cf-connecting-ip"].strip()
     return request.client.host if request.client else "?"
 
 

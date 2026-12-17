@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ember</title>
+<meta name="description" content="The maintainer inbox that learns your voice.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='9' fill='%23F5B86B'/%3E%3Ccircle cx='16' cy='16' r='14' fill='none' stroke='%239EC5FF' stroke-opacity='.5' stroke-width='2'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,650;12..96,750&family=Geist:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/app.css">
+<script type="importmap">{"imports": {"three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"}}</script>
+</head>
+<body>
+<canvas id="scene" aria-hidden="true"></canvas>
+
+<div class="shell">
+  <header class="topbar glass">
+    <div class="brand">
+      <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="7.5"/><circle cx="16" cy="16" r="13" class="ring"/></svg>
+      <div>
+        <h1>Ember</h1>
+        <p class="brand-sub">Answering for <a id="repo-link" href="#" target="_blank" rel="noopener">ollama/ollama</a></p>
+      </div>
+    </div>
+
+    <button class="memory-pill" id="memory-pill" type="button" aria-describedby="memory-pill-hint">
+      <span class="pulse" aria-hidden="true"></span>
+      <span id="memory-count">Memory loading</span>
+    </button>
+    <span id="memory-pill-hint" class="sr-only">Opens the memory panel</span>
+
+    <div class="top-actions">
+      <button class="btn ghost" id="teach-btn" type="button">Teach Ember</button>
+      <button class="btn" id="sync-btn" type="button">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M16 10a6 6 0 1 1-1.76-4.24M16 3.5V6.5h-3"/></svg>
+        Fetch new questions
+      </button>
+    </div>
+  </header>
+
+  <nav class="mobile-tabs glass" aria-label="Panels">
+    <button type="button" data-panel="inbox" aria-pressed="true">Inbox</button>
+    <button type="button" data-panel="work" aria-pressed="false">Reply</button>
+    <button type="button" data-panel="memory" aria-pressed="false">Memory</button>
+  </nav>
+
+  <aside class="panel glass inbox" id="panel-inbox" aria-label="Inbox">
+    <div class="panel-head">
+      <h2>Inbox</h2>
+      <span class="count" id="inbox-count"></span>
+    </div>
+    <div class="segmented" role="group" aria-label="Status">
+      <button type="button" data-status="new" aria-pressed="true">Open</button>
+      <button type="button" data-status="answered" aria-pressed="false">Answered</button>
+      <button type="button" data-status="skipped" aria-pressed="false">Skipped</button>
+    </div>
+    <div class="source-filter" role="group" aria-label="Source">
+      <button type="button" data-source="all" aria-pressed="true">All</button>
+      <button type="button" data-source="github" aria-pressed="false">GitHub</button>
+      <button type="button" data-source="youtube" aria-pressed="false">YouTube</button>
+      <button type="button" data-source="forum" aria-pressed="false">Forums</button>
+    </div>
+    <ul class="item-list" id="item-list" role="listbox" aria-label="Questions"></ul>
+  </aside>
+
+  <main class="panel glass work" id="panel-work" aria-live="polite">
+    <div class="empty" id="work-empty">
+      <h2>Pick a question to answer</h2>
+      <p>Ember drafts a reply from everything you've taught it. Edit the draft, mark it answered, and it learns how you write.</p>
+      <p class="keys"><kbd>J</kbd> <kbd>K</kbd> move through the inbox <kbd>D</kbd> draft a reply <kbd>Ctrl</kbd>+<kbd>Enter</kbd> mark answered</p>
+    </div>
+    <article class="question" id="question" hidden></article>
+  </main>
+
+  <aside class="panel glass memory" id="panel-memory" aria-label="Memory">
+    <div class="panel-head">
+      <h2>What Ember has learned</h2>
+    </div>
+
+    <section class="curve-card">
+      <div class="curve-head">
+        <h3>How much you changed each draft</h3>
+        <p id="curve-summary">Answer a few questions to see the curve.</p>
+      </div>
+      <svg id="curve" viewBox="0 0 320 120" role="img" aria-label="Edit percentage per answered question"></svg>
+    </section>
+
+    <div class="tabs" role="tablist" aria-label="Memory views">
+      <button role="tab" type="button" id="tab-voice" aria-selected="true" aria-controls="mem-view">Your voice</button>
+      <button role="tab" type="button" id="tab-playbook" aria-selected="false" aria-controls="mem-view">Fix playbook</button>
+      <button role="tab" type="button" id="tab-recent" aria-selected="false" aria-controls="mem-view">Latest memories</button>
+    </div>
+    <div class="mem-view" id="mem-view" role="tabpanel"></div>
+    <p class="learning" id="learning" hidden><span class="spinner" aria-hidden="true"></span> Learning from your last edit</p>
+  </aside>
+</div>
+
+<dialog id="teach-dialog" class="glass dialog">
+  <form method="dialog" id="teach-form">
+    <h2>Teach Ember</h2>
+    <p>Write a fix, a link you always share, or a rule for how you reply. Ember remembers it for every future draft.</p>
+    <label for="teach-text" class="sr-only">Note for Ember</label>
+    <textarea id="teach-text" rows="5" placeholder="If someone's GPU isn't detected, ask for the output of ollama ps and the server log first." required minlength="3"></textarea>
+    <div class="dialog-actions">
+      <button class="btn ghost" type="button" id="faq-btn">Import the project FAQ</button>
+      <span class="spacer"></span>
+      <button class="btn ghost" value="cancel" formnovalidate>Cancel</button>
+      <button class="btn primary" value="save" id="teach-save">Save to memory</button>
+    </div>
+  </form>
+</dialog>
+
+<div class="toasts" id="toasts" role="status" aria-live="polite"></div>
+
+<script type="module" src="/static/app.js"></script>
+</body>
+</html>

@@ -140,13 +140,16 @@ def login_page():
 def login(body: LoginIn, request: Request):
     if not config.ADMIN_KEY:
         raise HTTPException(400, "No maintainer key is set on this server. Set EMBER_ADMIN_KEY, or open it on this machine.")
+    if len(config.ADMIN_KEY) < 16:
+        raise HTTPException(500, "EMBER_ADMIN_KEY is too short to be safe. Use 16 or more random characters.")
     # the right key always works, so nobody can lock the maintainer out; wrong guesses are slowed per network
     # (the key is far too long to guess, so this only stops noisy scripts)
     if not hmac.compare_digest(body.key, config.ADMIN_KEY):
         net = _network(_visitor_ip(request))
-        if _over(_logins[net], 10, 600):
+        if _over(_logins[net], 10, 600) or _over(_logins["*site*"], 100, 600):
             raise HTTPException(429, "Too many wrong tries. Wait ten minutes.")
         _logins[net].append(time.time())
+        _logins["*site*"].append(time.time())
         raise HTTPException(401, "That key doesn't match.")
     res = JSONResponse({"ok": True})
     res.set_cookie(COOKIE, _token(config.ADMIN_KEY), httponly=True, samesite="strict",
@@ -313,6 +316,7 @@ async def import_docs(project_repo: str | None = None):
 _asks: dict[str, deque] = defaultdict(deque)
 ASK_LIMIT, ASK_WINDOW = 8, 600  # questions per visitor network per 10 minutes
 MODEL_BUDGET = 200              # public questions per 10 minutes that may use the models, for everyone together
+INBOX_BUDGET = 60               # new public questions per 10 minutes that may land in the inbox
 # shortcut: in-memory per-process limits; move to a shared store if Ember runs on several servers
 
 
@@ -338,6 +342,16 @@ def _rate_limited(ip: str) -> bool:
         return True
     q.append(time.time())
     return False
+
+
+def _inbox_budget_left() -> bool:
+    """A site-wide cap on new questions reaching the inbox, so a flood from many networks can't bury real ones.
+    Instant answers don't count against it."""
+    q = _asks["*inbox*"]
+    if _over(q, INBOX_BUDGET, ASK_WINDOW):
+        return False
+    q.append(time.time())
+    return True
 
 
 def _model_budget_left() -> bool:
@@ -375,7 +389,10 @@ async def ask(body: AskIn, request: Request):
     if _rate_limited(_visitor_ip(request)):
         raise HTTPException(429, "That's a lot of questions at once. Try again in a few minutes.")
     try:
-        out = await agent.ask(p, body.question, body.escalate or not _model_budget_left())
+        out = await agent.ask(p, body.question, body.escalate or not _model_budget_left(), _inbox_budget_left)
+        if out.get("busy"):
+            raise HTTPException(429, "The maintainers' inbox is taking a lot of questions right now. "
+                                     "Try again in a few minutes.")
         if out.get("new") and band.enabled():  # tell the team where they already work
             _background(band.notify_queued(p["repo"]))
         return out

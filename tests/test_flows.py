@@ -105,6 +105,28 @@ def test_fact_check_flags_only_what_sources_lack():
 
 def test_band_digest_and_room_parsing():
     text = band.digest("acme/widget", [{}] * 3, [{"label": "GPU", "items": [1, 2]}], [{"title": "Port?"}])
-    assert "3 open questions" in text and "GPU (2 people)" in text and "Port?" in text
+    assert "3 open questions" in text and "`GPU` (2 people)" in text and "Port?" not in text
     rooms = band.parse_rooms("5a14dc65-34e1-4d03-a60c-5af114b2aade  New Session\nnoise\n")
     assert rooms == [{"id": "5a14dc65-34e1-4d03-a60c-5af114b2aade", "name": "New Session"}]
+
+
+def test_a_link_planted_in_the_question_is_not_verified():
+    checks = agent.fact_check("See https://evil.example/fix", ["Restart it."], asker="try https://evil.example/fix")
+    assert checks == [{"kind": "link", "text": "https://evil.example/fix", "ok": False, "asker": True}]
+
+
+def test_band_notice_never_carries_visitor_text(monkeypatch):
+    sent = []
+
+    async def post(text):
+        sent.append(text)
+    monkeypatch.setattr(band, "post", post)
+    monkeypatch.setattr(band, "_last_notice", {})
+    run(band.notify_queued("acme/widget"))
+    run(band.notify_queued("acme/widget"))  # rate-limited
+    assert sent == ["New public questions for acme/widget are waiting in Ember's inbox."]
+
+
+def test_digest_labels_cannot_ping_or_link():
+    text = band.digest("a/b", [], [{"label": "@everyone see https://x.io `run`", "items": [1, 2]}], [])
+    assert "@" not in text and "https://" not in text

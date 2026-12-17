@@ -82,19 +82,23 @@ def _norm(t: str) -> str:
     return re.sub(r"\s+", " ", t).strip().lower()
 
 
-def fact_check(reply: str, sources: list[str]) -> list[dict]:
-    """Every link and command in a reply, and whether a source (memory, docs, the question) contains it.
+def fact_check(reply: str, sources: list[str], asker: str = "") -> list[dict]:
+    """Every link and command in a reply, and whether trusted sources (memory, docs) contain it.
+
+    The asker's own text never counts as verification: an attacker could plant a link there. A match there is
+    reported separately as "asker" so the maintainer can see where it came from.
 
     Drafts are told never to invent these; this proves it per item instead of trusting the prompt.
     """
-    corpus = _norm("\n".join(sources))
+    corpus, theirs = _norm("\n".join(sources)), _norm(asker)
     seen, out = set(), []
 
     def add(kind, text):
         key = _norm(text)
         if key and key not in seen:
             seen.add(key)
-            out.append({"kind": kind, "text": text.strip(), "ok": key in corpus})
+            ok = key in corpus
+            out.append({"kind": kind, "text": text.strip(), "ok": ok, "asker": not ok and bool(theirs) and key in theirs})
 
     for url in _URL.findall(reply):
         add("link", url.rstrip(".,;:"))
@@ -143,8 +147,8 @@ async def draft(item_id: str, memory_on: bool = True) -> dict:
     used = {int(n) for n in data.get("used", []) if str(n).isdigit()}
     recalled = [{**f, "used": n in used} for n, f in enumerate(facts, 1)]
     reply = str(data.get("reply", "")).strip()
-    checks = fact_check(reply, [f["text"] for f in facts] + [voice["content"], playbook["content"], item["title"],
-                                                              item["body"]])
+    checks = fact_check(reply, [f["text"] for f in facts] + [voice["content"], playbook["content"]],
+                        asker=f"{item['title']}\n{item['body']}")
     return db.add_draft(item_id, reply, True, recalled, str(data.get("note", "")).strip(), model, checks)
 
 
@@ -238,6 +242,6 @@ async def ask(p: dict, question: str, escalate: bool = False) -> dict:
     now = datetime.now(timezone.utc).isoformat(timespec="seconds")
     digest = hashlib.sha1(f"{p['repo']}|{question.lower()}".encode()).hexdigest()[:12]
     first_line = question.splitlines()[0][:160]
-    db.upsert_items(p["repo"], [{"id": f"ask:{digest}", "source": "ask", "url": "", "title": first_line,
+    added = db.upsert_items(p["repo"], [{"id": f"ask:{digest}", "source": "ask", "url": "", "title": first_line,
                                  "body": question, "author": "Visitor", "created_at": now, "meta": {}}])
-    return {"answered": False, "queued": True}
+    return {"answered": False, "queued": True, "new": added > 0}

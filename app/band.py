@@ -6,7 +6,9 @@ question is queued, or when they press "Send to Band". Nothing is posted outside
 """
 import asyncio
 import logging
+import re
 import shutil
+import time
 
 from . import config
 
@@ -39,15 +41,21 @@ async def status() -> dict:
     return {"ready": code == 0, "room": ROOM, "reason": "" if code == 0 else out.strip()[:200]}
 
 
+def _inert(title: str) -> str:
+    """Issue titles are written by strangers: no links, no mentions, shown as code so nothing renders or pings."""
+    t = re.sub(r"https?://\S+|www\.\S+", "(link)", title)
+    t = re.sub(r"[@`<>]", "", t)
+    return f"`{t[:90]}`"
+
+
 def digest(project: str, open_items: list[dict], clusters: list[dict], waiting: list[dict]) -> str:
     """The message body: plain text, short, every line a fact from the inbox."""
     lines = [f"Ember digest for {project}", f"{len(open_items)} open questions"]
     if clusters:
         lines.append("Asked more than once:")
-        lines += [f"- {c['label']} ({len(c['items'])} people)" for c in clusters[:5]]
-    if waiting:
-        lines.append("Waiting from the public Ask page:")
-        lines += [f"- {w['title'][:120]}" for w in waiting[:5]]
+        lines += [f"- {_inert(c['label'])} ({len(c['items'])} people)" for c in clusters[:5]]
+    if waiting:  # a count only: visitor text never goes into the team's room
+        lines.append(f"{len(waiting)} from the public Ask page, waiting in Ember")
     return "\n".join(lines)
 
 
@@ -79,4 +87,16 @@ async def rooms() -> list[dict]:
         return []
     code, out = await _band("room", "list")
     return parse_rooms(out) if code == 0 else []
+
+
+_last_notice: dict[str, float] = {}
+
+
+async def notify_queued(repo: str) -> None:
+    """A fixed message, never the visitor's words: a stranger must not be able to write into the team's room.
+    At most one per project every 10 minutes, so a flood of questions can't spam it."""
+    if time.time() - _last_notice.get(repo, 0) < 600:
+        return
+    _last_notice[repo] = time.time()
+    await post(f"New public questions for {repo} are waiting in Ember's inbox.")
 

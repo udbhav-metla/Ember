@@ -36,7 +36,7 @@ Each draft lists every command and link in it and whether your past answers, doc
 
 ### Band
 
-Ember posts to your team's Band room through the Band desktop CLI (`band room send`): a digest of open questions and repeats when you press **Band** in the top bar, and a note whenever the public Ask page sends a question to the inbox. Set `EMBER_BAND_ROOM` to a room id from `band room list` (and `EMBER_BAND_MENTION` to a participant id if your room needs a mention). Without it, the Band dialog shows the digest and your rooms so you can pick one.
+Ember posts to your team's Band room through the Band desktop CLI (`band room send`): a digest of open questions and repeats when you press **Band** in the top bar, and a short note (at most one every 10 minutes) when the public Ask page sends questions to the inbox. Visitors' words never go to Band; it gets counts only, and repeat groups are labelled by their shortest title with links and mentions stripped. Set `EMBER_BAND_ROOM` to a room id from `band room list` (and `EMBER_BAND_MENTION` to a participant id if your room needs a mention). Without it, the Band dialog shows the digest and your rooms so you can pick one.
 
 ### Proving it learns
 

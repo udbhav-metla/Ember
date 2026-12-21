@@ -3,7 +3,7 @@ import asyncio
 
 import pytest
 
-from app import agent, band, clusters, db, llm, memory
+from app import agent, band, clusters, db, llm, main, memory
 
 P = {"repo": "acme/widget", "name": "Widget", "bank": "TEST-BANK"}
 
@@ -201,3 +201,13 @@ def test_related_answers_never_show_links_commands_or_what_a_user_did(fake):
 
 def test_public_answer_memory_holds_only_the_maintainers_words():
     assert "Topic" not in agent.answer_memory("Restart it.") and "Restart it." in agent.answer_memory("Restart it.")
+
+
+def test_vercel_uses_x_real_ip_for_the_visitor(monkeypatch):
+    from types import SimpleNamespace as NS
+    monkeypatch.setenv("VERCEL", "1")
+    req = lambda h: NS(headers=h, client=NS(host="10.0.0.1"))
+    assert main._visitor_ip(req({"x-real-ip": "203.0.113.9"})) == "203.0.113.9"
+    assert main._visitor_ip(req({"x-real-ip": "not-an-ip"})) == "10.0.0.1"
+    monkeypatch.delenv("VERCEL")
+    assert main._visitor_ip(req({"x-real-ip": "203.0.113.9"})) == "10.0.0.1"  # only trusted on Vercel

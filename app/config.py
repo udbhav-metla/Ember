@@ -36,9 +36,12 @@ YOUTUBE_API_KEY = env("YOUTUBE_API_KEY")
 EXA_API_KEY = env("EXA_API_KEY")
 REPO = env("EMBER_REPO", "ollama/ollama")
 PROJECT = env("EMBER_PROJECT", "Ollama")
-DB_PATH = Path(env("EMBER_DB", str(ROOT / "data" / "ember.db")))
+# Vercel's disk is read-only except /tmp, which is wiped between instances: fine for the public pages, not for an inbox
+DB_PATH = Path(env("EMBER_DB", "/tmp/ember.db" if env("VERCEL") else str(ROOT / "data" / "ember.db")))
 
 # Maintainer pages and write APIs. Unset: only this machine may use them. Set it before deploying.
 ADMIN_KEY = env("EMBER_ADMIN_KEY")
 # public host names: EMBER_HOSTS, plus the address Render gives the service (it sets this variable itself)
-HOSTS = [h.strip() for h in f'{env("EMBER_HOSTS")},{env("RENDER_EXTERNAL_HOSTNAME")}'.split(",") if h.strip()]
+# and the addresses Vercel gives the deployment
+HOSTS = [h.strip() for h in ",".join([env("EMBER_HOSTS"), env("RENDER_EXTERNAL_HOSTNAME"), env("VERCEL_URL"),
+                                      env("VERCEL_PROJECT_PRODUCTION_URL"), env("VERCEL_BRANCH_URL")]).split(",") if h.strip()]

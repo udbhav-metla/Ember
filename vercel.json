@@ -1,0 +1,11 @@
+{
+  "services": {
+    "ember": {
+      "root": ".",
+      "entrypoint": "app/main.py"
+    }
+  },
+  "rewrites": [
+    { "source": "/(.*)", "destination": { "type": "service", "service": "ember" } }
+  ]
+}

@@ -10,9 +10,9 @@
 
 <br>
 
-[**Try it live**](https://ember-j1r3.onrender.com) &nbsp;&nbsp;|&nbsp;&nbsp; [**Watch the 2-minute demo**](https://youtu.be/K2NT_J3pmEQ) &nbsp;&nbsp;|&nbsp;&nbsp; [**Read the story**](https://medium.com/@udbhavsaikarthik/i-split-my-agents-memory-by-trust-using-hindsight-3ff2ab997489)
+[**Try it live**](https://ember-inky-five.vercel.app) &nbsp;&nbsp;|&nbsp;&nbsp; [**Watch the 2-minute demo**](https://youtu.be/K2NT_J3pmEQ) &nbsp;&nbsp;|&nbsp;&nbsp; [**Read the story**](https://medium.com/@udbhavsaikarthik/i-split-my-agents-memory-by-trust-using-hindsight-3ff2ab997489)
 
-<sub>The live site runs on a free server that sleeps when idle: the first visit can take about a minute to wake it.</sub>
+<sub>The public site runs on Vercel. The maintainer inbox, with its saved history, runs on [Render](https://ember-j1r3.onrender.com/login).</sub>
 
 </div>
 
@@ -62,7 +62,7 @@ Signs in at [`/login`](https://ember-j1r3.onrender.com/login) and works the **in
 
 ### 🙋 The visitor *gets answers*
 
-Opens the public [**Ask page**](https://ember-j1r3.onrender.com/ask/ollama/ollama). No sign-in.
+Opens the public [**Ask page**](https://ember-inky-five.vercel.app/ask/ollama/ollama). No sign-in.
 
 - Asks in plain words and gets an answer built from approved replies
 - A short search shows everything related the maintainers said
@@ -356,7 +356,7 @@ tests/               run on every push, plus a Docker build check
 
 <div align="center">
 
-[**Try it live**](https://ember-j1r3.onrender.com) &nbsp;|&nbsp; [**Watch the demo**](https://youtu.be/K2NT_J3pmEQ) &nbsp;|&nbsp; [**Read the story**](https://medium.com/@udbhavsaikarthik/i-split-my-agents-memory-by-trust-using-hindsight-3ff2ab997489)
+[**Try it live**](https://ember-inky-five.vercel.app) &nbsp;|&nbsp; [**Watch the demo**](https://youtu.be/K2NT_J3pmEQ) &nbsp;|&nbsp; [**Read the story**](https://medium.com/@udbhavsaikarthik/i-split-my-agents-memory-by-trust-using-hindsight-3ff2ab997489)
 
 Made with white ink, an ember, and [Hindsight](https://hindsight.vectorize.io/) memory.
 

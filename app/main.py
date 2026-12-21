@@ -36,7 +36,7 @@ async def lifespan(_app):
     db.init()
     for p in db.projects():
         _background(memory.setup(p["bank"], p["name"]))
-        if not db.list_items(p["repo"]):
+        if not db.list_items(p["repo"]) and not config.env("VERCEL"):  # every cold start would re-sync
             _background(agent.sync(p))
     for r in db.unlearned():  # learning survives a restart
         _background(agent.learn(r["id"], r["item_id"], r["draft_text"], r["final_text"]))
@@ -372,6 +372,12 @@ def _visitor_ip(request: Request) -> str:
             return str(ipaddress.ip_address(request.headers["cf-connecting-ip"].strip()))
         except ValueError:
             pass  # not an address: fall back, and the site-wide limits still apply
+    # Vercel sets X-Real-IP itself and replaces any value a visitor sends
+    if config.env("VERCEL") and request.headers.get("x-real-ip"):
+        try:
+            return str(ipaddress.ip_address(request.headers["x-real-ip"].strip()))
+        except ValueError:
+            pass
     return request.client.host if request.client else "?"
 
 

@@ -39,6 +39,14 @@ It works on any public GitHub project with live data. Each project gets its own 
 
 <br>
 
+## Try it in 60 seconds
+
+1. Open the [**Ask page**](https://ember-inky-five.vercel.app/ask/ollama/ollama) and type a question, like *"Does Ollama support GPU in Docker?"*
+2. Type just two words, like `open source`. Ember lists the related answers the maintainers approved.
+3. Nothing fits? Press **Send it to the maintainers**. That's how a new question reaches the inbox.
+
+<br>
+
 ## Two people use Ember
 
 Ember has two doors. Each one sees a different slice of memory, and that split is the whole design.

@@ -379,7 +379,7 @@ tests/               run on every push, plus a Docker build check
 |---|---|
 | [**Udbhav Metla**](https://github.com/udbhav-metla) 
 | [**Ashwath Raj**](https://github.com/Ashwath-Raj) 
-| [**Shoaib Junaid Khan**]([https://github.com/Ashwath-Raj](https://github.com/TechyCoderzx)) 
+| [**Shoaib Junaid Khan**](https://github.com/TechyCoderzx)
 
 <br>
 

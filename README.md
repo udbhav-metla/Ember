@@ -373,6 +373,15 @@ tests/               run on every push, plus a Docker build check
 
 <br>
 
+## Contributors
+
+| | |
+|---|---|
+| [**Udbhav Metla**](https://github.com/udbhav-metla) | Idea, design, memory model, security, deployment |
+| [**Ashwath Raj**](https://github.com/Ashwath-Raj) | README |
+
+<br>
+
 <div align="center">
 
 [**Try it live**](https://ember-inky-five.vercel.app) &nbsp;|&nbsp; [**Watch the demo**](https://youtu.be/K2NT_J3pmEQ) &nbsp;|&nbsp; [**Read the story**](https://medium.com/@udbhavsaikarthik/i-split-my-agents-memory-by-trust-using-hindsight-3ff2ab997489)

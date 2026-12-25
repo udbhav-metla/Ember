@@ -330,6 +330,16 @@ The inbox and every write action need the maintainer key. With a public host nam
 
 <br>
 
+## What's next
+
+- **Post with a confirmation.** An optional button that posts the maintainer's reply to GitHub after one extra click, so Ember still never posts alone.
+- **A confidence label** on every Ask answer: how many approved replies it used, and whether it is only loosely related.
+- **Repeat detection by meaning,** so two questions worded differently still group together.
+- **Answers in the asker's language.**
+- **A saved inbox** on the hosted version, so history survives a redeploy.
+
+<br>
+
 ## Under the hood
 
 ```
